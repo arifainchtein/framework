@@ -28,9 +28,12 @@ import com.teleonome.framework.utils.Utils;
  * <li><b>leak between meters</b>: an outlet's meter shows more than the meters its pipes end at, by more than the network's
  * Balance Tolerance (only when each of those meters is fed by that pipe alone, and all were read within 3 minutes);</li>
  * <li><b>unexplained flow</b>: a meter with defined sinks shows a flow none of them explains (a new use, or a leak after it);</li>
- * <li><b>overflowing</b>: a tank's level stands above its Overflow Height.</li>
+ * <li><b>overflowing</b>: a tank's level stands above its Overflow Height;</li>
+ * <li><b>started flowing</b> (2026-12-01): a meter marked "Meter n Tell When Flowing" goes from 0 to a flow (more than
+ * {@value #FLOWING} l/m, what the page shows as more than 0); "stopped flowing" when it is back at 0.</li>
  * </ul>
- * A problem must last the network's Alert After Seconds before it is an alert; when it is gone the farmer hears "OK again".
+ * A problem must last the network's Alert After Seconds before it is an alert (a meter that started flowing is told at
+ * once); when it is gone the farmer hears "OK again".
  * Which problems were alerted is kept in {@value #STATE_FILE}, so a restart in between still sends "OK again". A leak out
  * of a tank without a level sensor (TopTank) cannot be seen here, as on the page.
  */
@@ -38,6 +41,9 @@ public class WaterNetworkWatch {
 
 	public static final String STATE_FILE = "WaterNetworkAlerts.info";
 	private static final long APART_SECONDS = 180;
+	/** l/m: above this a meter told about counts as flowing (the page shows less than 0.05 as 0) */
+	static final double FLOWING = 0.05;
+	static final String FLOWING_KEY = "|flowing|";
 	private static final Logger logger = Logger.getLogger(WaterNetworkWatch.class);
 
 	/** One alert to send: to devices (MQTT) and, when raised, to the Heart's Emergency Channel. */
@@ -84,11 +90,13 @@ public class WaterNetworkWatch {
 			JSONArray chains = WaterNetworksSync.networks(dm);
 			for (int i = 0; i < chains.length(); i++) {
 				Network n = new Network(chains.getJSONObject(i), dm);
-				for (Map.Entry<String, String[]> p : n.problems().entrySet()) {
+				Map<String, String[]> problems = n.problems();
+				problemsNow.addAll(n.unread);   // a meter not read now: as it was (no "stopped flowing" for a missed reading)
+				for (Map.Entry<String, String[]> p : problems.entrySet()) {
 					String key = p.getKey();
 					problemsNow.add(key);
 					if (!firstSeen.containsKey(key)) firstSeen.put(key, now);
-					if (!alerted.has(key) && now - firstSeen.get(key) >= n.alertAfterSeconds * 1000L) {
+					if (!alerted.has(key) && (key.contains(FLOWING_KEY) || now - firstSeen.get(key) >= n.alertAfterSeconds * 1000L)) {
 						out.add(new Alert(key, "alert", p.getValue()[0], p.getValue()[1], n.name));
 						alerted.put(key, new JSONObject().put("Title", p.getValue()[0]).put("Network", n.name).put("At", now));
 					}
@@ -103,7 +111,14 @@ public class WaterNetworkWatch {
 		for (String key : new ArrayList<String>(alerted.keySet())) {
 			if (problemsNow.contains(key)) continue;
 			JSONObject was = alerted.getJSONObject(key);
-			out.add(new Alert(key, "cleared", was.optString("Title"), "Back to normal: " + was.optString("Title") + ".", was.optString("Network")));
+			if (key.contains(FLOWING_KEY)) {
+				String what = was.optString("Title").replaceFirst(" started flowing$", "");
+				long minutes = Math.round((now - was.optLong("At", now)) / 60000.0);
+				out.add(new Alert(key, "cleared", what + " stopped flowing", String.format("%s stopped flowing, after %s (%s).", what,
+						minutes < 1 ? "less than a minute" : minutes == 1 ? "1 minute" : minutes + " minutes", was.optString("Network")), was.optString("Network")));
+			} else {
+				out.add(new Alert(key, "cleared", was.optString("Title"), "Back to normal: " + was.optString("Title") + ".", was.optString("Network")));
+			}
 			alerted.remove(key);
 		}
 		// what devices has not acknowledged yet goes again at every publish (an internet outage loses nothing)
@@ -147,6 +162,8 @@ public class WaterNetworkWatch {
 		final List<String[]> conns = new ArrayList<String[]>();                          // [from key, to key]
 		final Map<String, double[]> sinks = new LinkedHashMap<String, double[]>();       // name -> {min, max}
 		final Map<String, String> labels = new HashMap<String, String>();                // meter key -> its name (PumpF)
+		final Set<String> tellWhenFlowing = new java.util.LinkedHashSet<String>();      // meter keys: alert when it starts flowing
+		final Set<String> unread = new HashSet<String>();                                // problem keys not checked now (no reading)
 
 		Network(JSONObject chain, DenomeManager dm) {
 			this.dm = dm;
@@ -169,6 +186,7 @@ public class WaterNetworkWatch {
 						String k = key(p, false);
 						String label = str(d, "Meter " + m + " Name", "");
 						if (k != null && !label.isEmpty()) labels.put(k, label);
+						if (k != null && "true".equals(str(d, "Meter " + m + " Tell When Flowing", "false"))) tellWhenFlowing.add(k);
 					}
 				} else if (type.equals("Water Defined Sink")) {
 					sinks.put(d.getString("Name"), new double[] { num(d, "Minimum Flow", 0), num(d, "Maximum Flow", 0) });
@@ -280,6 +298,13 @@ public class WaterNetworkWatch {
 				if (units.equals("%") && num(d, "Height When Full", 0) <= 0) continue;
 				if (depth > over) found.put(chainName + "|overflow|" + t.getKey(), new String[] { t.getKey() + " is overflowing",
 						String.format("%s's level is %.0f mm, above its overflow at %.0f mm (%s).", t.getKey(), depth, over, name) });
+			}
+			// a meter that started flowing (told at once, not after Alert After Seconds)
+			for (String k : tellWhenFlowing) {
+				Double v = meter(k);
+				if (v == null) unread.add(chainName + FLOWING_KEY + k);
+				else if (v > FLOWING) found.put(chainName + FLOWING_KEY + k, new String[] { label(k) + " started flowing",
+						String.format("%s went from 0 to %.1f l/m (%s).", label(k), v, name) });
 			}
 			return found;
 		}

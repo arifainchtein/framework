@@ -30,7 +30,7 @@ public class DeviceEmergencyCodes {
 	static final Map<String, Map<Integer, String[]>> CODES = new HashMap<String, Map<Integer, String[]>>();
 	static {
 		Map<Integer, String[]> chinampa = new LinkedHashMap<Integer, String[]>();
-		chinampa.put(10, new String[] { "Sump nearly full",
+		chinampa.put(10, new String[] { "Too much water",
 				"The sump is at its ceiling, so the fish tank outflow solenoid is held closed. If it stays, check the sump level and where its water comes from." });
 		chinampa.put(11, new String[] { "System paused: fish tank not draining",
 				"The fish tank level did not drop with the solenoid open. The solenoid and pump are off. Check the fish tank level sensor, the solenoid and the outlet; then ClearPause, or it resumes when the reading makes sense again." });
@@ -38,6 +38,9 @@ public class DeviceEmergencyCodes {
 				"The solenoid was open longer than the water budget. The solenoid and pump are off until ClearPause. Check both level sensors and the solenoid." });
 		chinampa.put(13, new String[] { "System paused: fish tank not filling",
 				"The fish tank level did not rise with the pump on. The solenoid and pump are off. Check the pump, the sump level and the fish tank sensor; then ClearPause, or it resumes when the reading makes sense again." });
+		// 2026-12-02, Chinampa firmware v8: 17 (not believed for under a follow window) stays off the channel
+		chinampa.put(16, new String[] { "Fish tank sensor stuck",
+				"The fish tank sensor says the tank got fuller while the pump was off, which cannot happen - usually condensation on the sensor. The solenoid and pump are off so the fish tank is not drained into the sump. Dry the sensor; it restarts by itself with the first believable reading, or Clear on Chinampa's page (also after filling the tank by hand)." });
 		chinampa.put(14, new String[] { "Test alert",
 				"A test asked for from Annabelle's page, Paula or Chinampa's serial port. Nothing is wrong: the pump keeps running, and \"OK again\" follows in 5 minutes." });
 		CODES.put("Chinampa", chinampa);
