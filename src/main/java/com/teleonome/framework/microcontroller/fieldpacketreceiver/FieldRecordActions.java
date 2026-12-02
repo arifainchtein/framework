@@ -22,10 +22,21 @@ import org.json.JSONObject;
  *                                came, and analysis.properties
  *   {"Action": "addCredit",      "Amount", "Note"}             credits bought in the Console (AnalysisSpend)
  *   {"Action": "setBalance",     "Amount"}                     the balance the Console shows: counting starts again
+ * Inputs (2026-12-03, FieldInputs) - a photo comes to /fieldinputphoto (FieldPacketListener), which makes the action
+ * and keeps the photo beside it in the inbox as <action id>.jpg ("Photo"):
+ *   {"Action": "addInput",       "Photo"?}                     a new input; Claude reads its photo (InputIdentifier)
+ *   {"Action": "addInputPhoto",  "Input Id", "Photo"}          another photo of it; Claude reads them all again
+ *   {"Action": "identifyInput",  "Input Id"}                   Claude reads its photos again
+ *   {"Action": "saveInput",      "Input Id", "Kind", "Name", "Brand", "Form", "Unit", "NPK", "Nutrients",
+ *                                "Label Rate", "Description"}  checked by the farmer: Ready
+ *   {"Action": "deleteInput",    "Input Id"}                   kept in inputs-deleted/
  */
 public class FieldRecordActions {
 
-	public static final String[] ACTIONS = { "createArea", "renameArea", "deleteArea", "fileArrival", "discardArrival", "moveSubject", "setAnalysis", "addCredit", "setBalance" };
+	public static final String[] ACTIONS = { "createArea", "renameArea", "deleteArea", "fileArrival", "discardArrival", "moveSubject", "setAnalysis", "addCredit", "setBalance",
+			"addInput", "addInputPhoto", "identifyInput", "saveInput", "deleteInput" };
+	// the photo an input action brought, in the inbox beside it (FieldPacketListener.handleInputPhoto)
+	public static final String PHOTO_PATTERN = "act-[0-9a-f-]{36}\\.jpg";
 	public static final String KEY_FILE = "anthropic.key";
 
 	// The Teleonome's secrets (2026-11-27): <Teleonome dir>/secrets/, owner-only - /home/pi/Teleonome/secrets/anthropic.key
@@ -98,11 +109,44 @@ public class FieldRecordActions {
 		case "discardArrival":
 			FieldSubjects.discardArrival(s, a.optString("Arrival Id"));
 			return "Arrival discarded (kept in discarded/)";
+		case "addInput": {
+			String id = FieldInputs.create(s, photo(s, a));
+			deletePhoto(s, a);
+			return id + ": added" + (a.has("Photo") ? ", Claude reads the label next" : "");
+		}
+		case "addInputPhoto": {
+			FieldInputs.addPhoto(s, a.optString("Input Id"), photo(s, a));
+			deletePhoto(s, a);
+			return a.optString("Input Id") + ": photo added, Claude reads the label again";
+		}
+		case "identifyInput":
+			FieldInputs.identifyAgain(s, a.optString("Input Id"));
+			return a.optString("Input Id") + ": Claude reads the label again";
+		case "saveInput":
+			FieldInputs.save(s, a.optString("Input Id"), a);
+			return a.optString("Input Id") + ": " + a.optString("Name").trim() + " saved";
+		case "deleteInput":
+			FieldInputs.delete(s, a.optString("Input Id"));
+			return a.optString("Input Id") + ": deleted (kept in inputs-deleted/)";
 		case "moveSubject":
 			FieldSubjects.setArea(s, a.optString("Record Id"), a.optString("Area", ""));
 			return a.optString("Record Id") + (a.optString("Area", "").isEmpty() ? " has no area now" : " moved to " + a.optString("Area"));
 		default:
 			throw new FieldPacketException("unknown action " + action);
 		}
+	}
+
+	// The photo an input action brought (null when it brought none); its file is in the inbox.
+	private static byte[] photo(FieldPacketSettings s, JSONObject a) throws IOException, FieldPacketException {
+		if (!a.has("Photo")) return null;
+		String name = a.optString("Photo");
+		File f = new File(s.inbox(), name);
+		if (!name.matches(PHOTO_PATTERN) || !f.isFile()) throw new FieldPacketException("its photo is missing - send it again");
+		return java.nio.file.Files.readAllBytes(f.toPath());
+	}
+
+	private static void deletePhoto(FieldPacketSettings s, JSONObject a) {
+		String name = a.optString("Photo");
+		if (name.matches(PHOTO_PATTERN)) new File(s.inbox(), name).delete();
 	}
 }

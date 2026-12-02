@@ -24,6 +24,8 @@ import com.sun.net.httpserver.HttpExchange;
  *                                            - Paula's "For" list
  *   GET /fieldrecords/<record id>/           one plant or bed: readings over time, its visits, photos, analyses; Move
  *   GET /fieldrecords/<record id>/<file>     a photo, or record.json
+ *   GET /fieldrecords/inputs/                fertilizers and the like (FieldInputs, 2026-12-03); "+ Add input" from a photo
+ *   GET /fieldrecords/inputs/<input id>/     one input: its photos, what Claude read, the form to check and save it
  * Reading is open on the local network, like the Teleonome's pages. Every change is an action (FieldRecordActions)
  * posted to /fieldaction with the 6-digit code, carried out at the next Async Cycle - the pages show it as waiting,
  * then reload.
@@ -49,21 +51,35 @@ public class FieldRecordPages {
 			+ "button{background:var(--link);color:#fff;border:0;cursor:pointer}button.sec{background:transparent;color:var(--fg);border:1px solid var(--line)}"
 			+ ".badge{display:inline-block;min-width:20px;padding:1px 7px;border-radius:10px;background:var(--warn);color:#fff;font-size:13px;text-align:center}"
 			+ ".msg{font-size:13px;color:var(--warn)}.msg:empty{display:none}nav{font-size:14px;margin-bottom:6px}"
+			+ ".fi{display:grid;grid-template-columns:auto 1fr;gap:6px 10px;align-items:start;margin:8px 0}.fi label{color:var(--muted);font-size:13px;padding-top:7px}"
+			+ ".fi input,.fi select,.fi textarea{width:100%;box-sizing:border-box}textarea{font:inherit;padding:6px 8px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--fg)}"
+			+ ".tag{display:inline-block;padding:1px 7px;border-radius:10px;font-size:12px;font-weight:600;color:#fff;background:var(--muted)}.tag.ok{background:var(--link)}.tag.wait{background:var(--warn)}"
+			+ ".thumb{width:64px;height:64px;object-fit:cover;border-radius:6px;float:right;margin-left:8px}"
 			+ "</style>";
 
 	// Every form here: fields + a code -> POST /fieldaction, then wait for the Async Cycle and reload.
 	private static final String SCRIPT = "<script>"
 			+ "function frCode(){var c=document.getElementById('frCode');var v=c?c.value.trim():'';if(!/^\\d{6}$/.test(v)){alert('Type the 6-digit code first (at the top of the page).');return null;}"
 			+ "try{sessionStorage.setItem('frCode',v)}catch(e){}return v;}"
-			+ "function frAct(action,msgId){var code=frCode();if(!code)return false;var m=document.getElementById(msgId);if(m)m.textContent='Sending...';"
+			+ "function frAct(action,msgId,go){var code=frCode();if(!code)return false;var m=document.getElementById(msgId);if(m)m.textContent='Sending...';"
 			+ "fetch('/fieldaction',{method:'POST',headers:{'X-Totp-Code':code,'Content-Type':'application/json'},body:JSON.stringify(action)})"
 			+ ".then(function(r){return r.json()}).then(function(j){if(j.Status!=='Received'){if(m)m.textContent='Not sent: '+(j.Reason||j.Status);return;}"
-			+ "if(m)m.textContent='Waiting for the next Async Cycle (Annabelle checks the code, then does it)...';frWait(j['Action Id'],m,0);})"
+			+ "if(m)m.textContent='Waiting for the next Async Cycle (Annabelle checks the code, then does it)...';frWait(j['Action Id'],m,0,go);})"
 			+ ".catch(function(){if(m)m.textContent='Could not reach the receiver.'});return false;}"
-			+ "function frWait(id,m,n){setTimeout(function(){fetch('/fieldaction/'+id).then(function(r){return r.json()}).then(function(s){"
-			+ "if(s.State==='Done'){if(m)m.textContent=s.Result+' - reloading';setTimeout(function(){location.reload()},800);}"
+			+ "function frWait(id,m,n,go){setTimeout(function(){fetch('/fieldaction/'+id).then(function(r){return r.json()}).then(function(s){"
+			+ "if(s.State==='Done'){if(m)m.textContent=s.Result+' - reloading';var u=go?go(s.Result||''):null;setTimeout(function(){if(u)location.href=u;else location.reload()},800);}"
 			+ "else if(s.State==='Rejected'){if(m)m.textContent='Not done: '+(s.Reason||'refused');}"
-			+ "else if(n<120){frWait(id,m,n+1);}else if(m){m.textContent='Still waiting - is the Hypothalamus running?';}})},5000);}"
+			+ "else if(n<120){frWait(id,m,n+1,go);}else if(m){m.textContent='Still waiting - is the Hypothalamus running?';}})},5000);}"
+			+ "function frInputPage(r){var x=/^(in-[0-9a-f]{8})/.exec(r);return x?'/fieldrecords/inputs/'+x[1]+'/':null;}"
+			+ "function frPhoto(inputId,fileId,msgId){var code=frCode();if(!code)return false;var f=document.getElementById(fileId).files[0];var m=document.getElementById(msgId);"
+			+ "if(!f){alert('Take or choose a photo first.');return false;}if(m)m.textContent='Getting the photo ready...';"
+			+ "var img=new Image();img.onload=function(){var k=Math.min(1,1600/Math.max(img.width,img.height));var c=document.createElement('canvas');"
+			+ "c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(img.src);"
+			+ "c.toBlob(function(b){if(m)m.textContent='Sending...';fetch('/fieldinputphoto'+(inputId?'?input='+inputId:''),{method:'POST',headers:{'X-Totp-Code':code,'Content-Type':'image/jpeg'},body:b})"
+			+ ".then(function(r){return r.json()}).then(function(j){if(j.Status!=='Received'){if(m)m.textContent='Not sent: '+(j.Reason||j.Status);return;}"
+			+ "if(m)m.textContent='Waiting for the next Async Cycle (Annabelle checks the code, then Claude reads the label)...';frWait(j['Action Id'],m,0,frInputPage);})"
+			+ ".catch(function(){if(m)m.textContent='Could not reach the receiver.'});},'image/jpeg',0.85);};"
+			+ "img.onerror=function(){if(m)m.textContent='That photo cannot be read here - try a JPEG.';};img.src=URL.createObjectURL(f);return false;}"
 			+ "document.addEventListener('DOMContentLoaded',function(){var c=document.getElementById('frCode');try{var v=sessionStorage.getItem('frCode');if(c&&v)c.value=v}catch(e){}});"
 			+ "</script>";
 
@@ -99,6 +115,28 @@ public class FieldRecordPages {
 				return;
 			}
 			redirect(ex, "/fieldrecords/area/" + enc(area) + "/");
+			return;
+		}
+		// Inputs (2026-12-03): /inputs/, /inputs/<input id>/, /inputs/<input id>/<photo>
+		if (parts[0].equals("inputs")) {
+			if (parts.length == 1) {
+				if (!path.endsWith("/")) redirect(ex, "/fieldrecords/inputs/");
+				else html(ex, 200, inputsPage());
+				return;
+			}
+			JSONObject input = FieldInputs.read(settings, parts[1]);
+			if (input == null) {
+				html(ex, 404, page("No such input", "<nav><a href=\"/fieldrecords/inputs/\">Inputs</a></nav><p>There is no input " + esc(parts[1]) + ".</p>"));
+				return;
+			}
+			if (parts.length == 2) {
+				if (!path.endsWith("/")) redirect(ex, "/fieldrecords/inputs/" + parts[1] + "/");
+				else html(ex, 200, inputPage(input));
+				return;
+			}
+			File photo = FieldInputs.photo(settings, parts[1], parts[2]);
+			if (photo == null) html(ex, 404, "<p>No such photo.</p>");
+			else file(ex, photo);
 			return;
 		}
 		if (path.equals("/subjects.json")) {
@@ -162,6 +200,10 @@ public class FieldRecordPages {
 		List<JSONObject> arrivals = FieldSubjects.arrivals(settings);
 		sb.append("<div class=\"card\"><h2><a href=\"arrivals/\">Arrivals</a> ").append(arrivals.isEmpty() ? "" : "<span class=\"badge\">" + arrivals.size() + "</span>")
 				.append("</h2><div class=\"m\">").append(arrivals.isEmpty() ? "Nothing waiting to be filed." : "Visits waiting to be filed into a plant or bed.").append("</div></div>");
+		List<JSONObject> inputs = FieldInputs.list(settings);
+		sb.append("<div class=\"card\"><h2><a href=\"inputs/\">Inputs</a></h2><div class=\"m\">")
+				.append(inputs.isEmpty() ? "Fertilizers and the like: add one from a photo of its bag." : inputs.size() + (inputs.size() == 1 ? " input" : " inputs") + " - fertilizers and the like, from a photo of the bag.")
+				.append("</div></div>");
 		JSONArray areas = FieldSubjects.areas(settings);
 		List<JSONObject> subjects = FieldSubjects.subjects(settings);
 		sb.append("<h2>Areas</h2><div class=\"grid\">");
@@ -398,6 +440,118 @@ public class FieldRecordPages {
 		sb.append("<form method=\"post\" action=\"/fieldrecords/digitalstables/").append(enc(area)).append("\"><button class=\"sec\">Send the ").append(esc(area)).append(" again</button>")
 				.append("<span class=\"m\">only if the farm page is missing something</span></form></div>");
 		return sb.toString();
+	}
+
+	// ---------------------------------------------------------------- inputs (2026-12-03, FieldInputs)
+
+	private String inputsPage() throws IOException {
+		StringBuilder sb = new StringBuilder("<nav><a href=\"/fieldrecords/\">Field Records</a></nav><h1>Inputs</h1>"
+				+ "<p class=\"m\">What goes on the plants and beds - fertilizers, Epsom salt, compost - shared by all of them. Take a photo of the bag: "
+				+ "Claude reads the label, you check it and save it, and it can be chosen when fertilizing.</p>");
+		sb.append("<div class=\"card\"><h2>+ Add input</h2>").append(CODE_BOX)
+				.append("<form onsubmit=\"return frPhoto('','frBag','frAdd')\"><input type=\"file\" id=\"frBag\" accept=\"image/*\" capture=\"environment\">")
+				.append("<button>Send the photo</button></form>")
+				.append("<form onsubmit=\"return frAct({Action:'addInput'},'frAdd',frInputPage)\"><button class=\"sec\">Or fill one in by hand</button></form>")
+				.append("<div id=\"frAdd\" class=\"msg\"></div></div>");
+		List<JSONObject> inputs = FieldInputs.list(settings);
+		if (inputs.isEmpty()) sb.append("<p class=\"m\">No inputs yet.</p>");
+		sb.append("<div class=\"grid\">");
+		for (JSONObject in : inputs) sb.append(inputCard(in));
+		sb.append("</div>");
+		JSONObject st = com.teleonome.framework.microcontroller.digitalstablespublisher.FieldRecordsSync.inputsStatus();
+		if (!st.has("Error") && st.optInt("Items") > 0) {
+			int items = st.optInt("Items"), there = st.optInt("Up To Date");
+			sb.append("<p class=\"m\">On devices.digitalstables.com: ").append(there == items ? "&#10003; all there." : there + " of " + items + " there, the rest go at the next publishes.").append("</p>");
+		}
+		return page("Inputs", sb.toString());
+	}
+
+	private static String inputCard(JSONObject in) {
+		String id = in.optString("Input Id"), name = in.optString("Name");
+		StringBuilder sb = new StringBuilder("<div class=\"card\">");
+		JSONArray photos = in.optJSONArray("Photos");
+		if (photos != null && photos.length() > 0) sb.append("<img class=\"thumb\" src=\"").append(enc(id)).append("/").append(enc(photos.getJSONObject(0).optString("File"))).append("\" alt=\"\">");
+		sb.append("<h2><a href=\"").append(enc(id)).append("/\">").append(esc(name.isEmpty() ? "New input" : name)).append("</a></h2>");
+		sb.append("<div class=\"m\">").append(esc(in.optString("Brand"))).append(in.optString("Brand").isEmpty() ? "" : " &middot; ").append(esc(in.optString("Kind")))
+				.append(in.optString("NPK").isEmpty() ? "" : " &middot; NPK " + esc(in.optString("NPK"))).append("</div>");
+		sb.append(stateTag(in.optString("State")));
+		return sb.append("</div>").toString();
+	}
+
+	private static String stateTag(String state) {
+		if (FieldInputs.STATE_READY.equals(state)) return "";
+		String cls = FieldInputs.STATE_IDENTIFYING.equals(state) ? "wait" : "";
+		String text = FieldInputs.STATE_IDENTIFYING.equals(state) ? "Claude is reading the label" : FieldInputs.STATE_FAILED.equals(state) ? "Could not be read" : "To check";
+		return "<span class=\"tag " + cls + "\">" + text + "</span>";
+	}
+
+	private String inputPage(JSONObject in) throws IOException {
+		String id = in.optString("Input Id"), state = in.optString("State"), name = in.optString("Name");
+		String idJs = jsString(id);
+		StringBuilder sb = new StringBuilder("<nav><a href=\"/fieldrecords/\">Field Records</a> &rsaquo; <a href=\"/fieldrecords/inputs/\">Inputs</a></nav>");
+		sb.append("<h1>").append(esc(name.isEmpty() ? "New input" : name)).append(" ").append(stateTag(state)).append("</h1>");
+		if (!in.optString("Brand").isEmpty() || !in.optString("Kind").isEmpty()) {
+			sb.append("<p class=\"m\">").append(esc(in.optString("Brand"))).append(in.optString("Brand").isEmpty() ? "" : " &middot; ").append(esc(in.optString("Kind")))
+					.append(in.optString("NPK").isEmpty() ? "" : " &middot; NPK " + esc(in.optString("NPK"))).append("</p>");
+		}
+		JSONArray photos = in.optJSONArray("Photos");
+		if (photos != null && photos.length() > 0) {
+			sb.append("<div class=\"ph\">");
+			for (int i = 0; i < photos.length(); i++) {
+				String f = photos.getJSONObject(i).optString("File");
+				sb.append("<a href=\"").append(enc(f)).append("\" target=\"_blank\"><img src=\"").append(enc(f)).append("\" alt=\"\"></a>");
+			}
+			sb.append("</div>");
+		}
+		if (FieldInputs.STATE_IDENTIFYING.equals(state)) {
+			sb.append("<div class=\"card\"><h2>Claude is reading the label</h2><div class=\"m\">It starts after the next Async Cycle and takes about a minute. "
+					+ "This page reloads by itself.</div></div><script>setTimeout(function(){location.reload()},10000)</script>");
+			return page(name.isEmpty() ? "New input" : name, sb.toString());
+		}
+		if (FieldInputs.STATE_FAILED.equals(state)) sb.append("<p class=\"msg\">").append(esc(in.optString("Error"))).append("</p>");
+		JSONObject idf = in.optJSONObject("Identification");
+		if (FieldInputs.STATE_TO_CHECK.equals(state)) {
+			sb.append("<p>").append(idf == null ? "Fill it in, then Save." : "Check what Claude read, correct anything that is wrong, then Save.").append("</p>");
+		}
+		if (idf != null) {
+			sb.append("<p class=\"m\">Read by ").append(esc(idf.optString("Model"))).append(" on ").append(esc(idf.optString("Created")))
+					.append(idf.optString("Confidence").isEmpty() ? "" : ", sure: " + esc(idf.optString("Confidence")))
+					.append(idf.optString("Cost USD").isEmpty() ? "" : ", about $" + esc(idf.optString("Cost USD"))).append(".")
+					.append(idf.optString("Unreadable").isEmpty() ? "" : " Could not read: " + esc(idf.optString("Unreadable"))).append("</p>");
+		}
+		// the fields, to check and save
+		sb.append("<div class=\"card\"><h2>").append(FieldInputs.STATE_READY.equals(state) ? "Details" : "Check and save").append("</h2>").append(CODE_BOX)
+				.append("<form onsubmit=\"return frAct({Action:'saveInput','Input Id':").append(idJs)
+				.append(",Kind:this.f_kind.value,Name:this.f_name.value,Brand:this.f_brand.value,Form:this.f_form.value,Unit:this.f_unit.value,NPK:this.f_npk.value,")
+				.append("Nutrients:this.f_nutrients.value,'Label Rate':this.f_rate.value,Description:this.f_description.value},'frIn')\" style=\"display:block\"><div class=\"fi\">");
+		sb.append("<label>Name</label><input name=\"f_name\" maxlength=\"120\" required value=\"").append(esc(name)).append("\">");
+		sb.append("<label>Brand</label><input name=\"f_brand\" maxlength=\"120\" value=\"").append(esc(in.optString("Brand"))).append("\">");
+		sb.append("<label>Kind</label>").append(select("f_kind", FieldInputs.KINDS, in.optString("Kind")));
+		sb.append("<label>Form</label>").append(select("f_form", FieldInputs.FORMS, in.optString("Form", "Solid")));
+		sb.append("<label>Measured in</label>").append(select("f_unit", new String[] { "g", "ml" }, in.optString("Unit", "g")));
+		sb.append("<label>NPK</label><input name=\"f_npk\" maxlength=\"40\" placeholder=\"e.g. 8-2-10\" value=\"").append(esc(in.optString("NPK"))).append("\">");
+		sb.append("<label>Nutrients</label><textarea name=\"f_nutrients\" rows=\"4\" maxlength=\"1500\">").append(esc(in.optString("Nutrients"))).append("</textarea>");
+		sb.append("<label>Label rate</label><textarea name=\"f_rate\" rows=\"3\" maxlength=\"1500\">").append(esc(in.optString("Label Rate"))).append("</textarea>");
+		sb.append("<label>Description</label><textarea name=\"f_description\" rows=\"7\" maxlength=\"4000\">").append(esc(in.optString("Description"))).append("</textarea>");
+		sb.append("</div><button>Save</button> <span id=\"frIn\" class=\"msg\"></span></form></div>");
+		// more photos, read again, delete
+		sb.append("<div class=\"card\"><h2>Photos</h2><div class=\"m\">Another photo - the back of the bag, where the analysis and the rates are - and Claude reads them all again.</div>")
+				.append("<form onsubmit=\"return frPhoto(").append(idJs).append(",'frMore','frPh')\"><input type=\"file\" id=\"frMore\" accept=\"image/*\" capture=\"environment\">")
+				.append("<button>Add the photo</button></form>");
+		if (photos != null && photos.length() > 0) {
+			sb.append("<form onsubmit=\"return confirm('Claude reads the label again and its answer replaces these details. Go on?') && frAct({Action:'identifyInput','Input Id':")
+					.append(idJs).append("},'frPh')\"><button class=\"sec\">Identify again</button></form>");
+		}
+		sb.append("<div id=\"frPh\" class=\"msg\"></div></div>");
+		sb.append("<div class=\"card\"><form onsubmit=\"return confirm('Delete this input? It is kept in inputs-deleted/.') && frAct({Action:'deleteInput','Input Id':")
+				.append(idJs).append("},'frDel',function(){return '/fieldrecords/inputs/'})\"><button class=\"sec\">Delete input</button></form><div id=\"frDel\" class=\"msg\"></div></div>");
+		return page(name.isEmpty() ? "New input" : name, sb.toString());
+	}
+
+	private static String select(String name, String[] options, String selected) {
+		StringBuilder sb = new StringBuilder("<select name=\"").append(name).append("\">");
+		for (String o : options) sb.append("<option").append(o.equals(selected) ? " selected" : "").append(">").append(esc(o)).append("</option>");
+		return sb.append("</select>").toString();
 	}
 
 	private String analysisPage() throws IOException {

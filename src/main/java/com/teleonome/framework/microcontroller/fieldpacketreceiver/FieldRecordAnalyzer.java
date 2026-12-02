@@ -182,7 +182,7 @@ public class FieldRecordAnalyzer {
 		}
 	}
 
-	private static void appendLog(FieldPacketSettings s, JSONObject entry) {
+	static void appendLog(FieldPacketSettings s, JSONObject entry) {  // also InputIdentifier's requests (2026-12-03)
 		try {
 			File f = new File(s.root, LOG_FILE);
 			if (f.isFile() && f.length() > LOG_MAX_BYTES) {
@@ -203,7 +203,7 @@ public class FieldRecordAnalyzer {
 		}
 	}
 
-	private static AnthropicClient client(Properties p) throws Exception {
+	static AnthropicClient client(Properties p) throws Exception {
 		String keyFile = p.getProperty("apiKeyFile", "").trim();
 		AnthropicOkHttpClient.Builder b = AnthropicOkHttpClient.builder().timeout(Duration.ofMinutes(5));
 		if (!keyFile.isEmpty()) {
@@ -316,7 +316,7 @@ public class FieldRecordAnalyzer {
 		return sb.toString();
 	}
 
-	private static BetaOutputConfig.Effort effort(String s) {
+	static BetaOutputConfig.Effort effort(String s) {
 		switch (s.trim().toLowerCase()) {
 		case "low": return BetaOutputConfig.Effort.LOW;
 		case "medium": return BetaOutputConfig.Effort.MEDIUM;

@@ -31,6 +31,8 @@ import com.sun.net.httpserver.HttpServer;
  *        400 not a valid packet / type not accepted / no code, 413 too big, 503 the inbox is full
  *   GET  /fieldpacket/<packet id>   {"State": "Inbox" | "Ingested" | "Rejected" | "Unknown", "Reason"?} - only the
  *        state, never content, so it needs no code
+ *   POST /fieldinputphoto[?input=<input id>]   body: a JPEG of an input's bag (2026-12-03); makes an addInput (or,
+ *        with input, addInputPhoto) action - see handleInputPhoto
  *   GET  /fieldrecords/...          read-only pages of the records (FieldRecordPages)
  *
  * Why the code is not checked here: the secret lives in Annabelle's ESP32 (VerifyUserCode, through the mother
@@ -59,6 +61,7 @@ public class FieldPacketListener {
 		server = HttpServer.create(new InetSocketAddress(settings.listenPort), 0);
 		server.createContext("/fieldpacket", this::handlePacket);
 		server.createContext("/fieldaction", this::handleAction);
+		server.createContext("/fieldinputphoto", this::handleInputPhoto);
 		final FieldRecordPages pages = new FieldRecordPages(settings);
 		server.createContext("/fieldrecords", ex -> {
 			try {
@@ -188,6 +191,68 @@ public class FieldPacketListener {
 			reply(ex, 200, new JSONObject().put("Status", "Received").put("Action Id", id));
 		} catch (Throwable e) {
 			reply(ex, 500, status("Error", null, String.valueOf(e)));
+		}
+	}
+
+	// POST /fieldinputphoto[?input=<input id>], body: the JPEG (the page shrinks it first), header X-Totp-Code
+	// -> {"Status":"Received","Action Id"}, then like any action (GET /fieldaction/<id>). The photo waits in the inbox
+	// as <action id>.jpg beside <action id>.action until the Async Cycle has checked the code.
+	private static final int MAX_INPUT_PHOTO_BYTES = 8 * 1024 * 1024;
+	private void handleInputPhoto(HttpExchange ex) throws IOException {
+		try {
+			if (!"POST".equals(ex.getRequestMethod())) {
+				reply(ex, 405, status("Error", null, "POST a JPEG to /fieldinputphoto"));
+				return;
+			}
+			String code = ex.getRequestHeaders().getFirst(TOTP_HEADER);
+			if (code == null || !code.trim().matches("[0-9]{6}")) {
+				reply(ex, 400, status("Error", null, "no 6-digit code in " + TOTP_HEADER));
+				return;
+			}
+			if (FieldPacketStore.waiting(settings) >= MAX_WAITING) {
+				reply(ex, 503, status("Error", null, "the inbox is full - try again after the next Async Cycle"));
+				return;
+			}
+			String query = ex.getRequestURI().getRawQuery() == null ? "" : ex.getRequestURI().getRawQuery();
+			String inputId = query.startsWith("input=") ? query.substring("input=".length()) : "";
+			if (!inputId.isEmpty() && !inputId.matches(FieldInputs.ID_PATTERN)) {
+				reply(ex, 400, status("Error", null, "no such input " + inputId));
+				return;
+			}
+			byte[] jpeg = readBody(ex.getRequestBody(), MAX_INPUT_PHOTO_BYTES);
+			if (jpeg == null) {
+				reply(ex, 413, status("Error", null, "the photo is larger than " + MAX_INPUT_PHOTO_BYTES / (1024 * 1024) + " MB"));
+				return;
+			}
+			try {
+				FieldInputs.checkJpeg(jpeg);
+			} catch (FieldPacketException e) {
+				reply(ex, 400, status("Error", null, e.getMessage()));
+				return;
+			}
+			settings.inbox().mkdirs();
+			forgetOldPhotos();
+			String id = "act-" + java.util.UUID.randomUUID();
+			Files.write(new File(settings.inbox(), id + ".jpg").toPath(), jpeg);
+			JSONObject action = new JSONObject().put("Action", inputId.isEmpty() ? "addInput" : "addInputPhoto").put("Photo", id + ".jpg");
+			if (!inputId.isEmpty()) action.put("Input Id", inputId);
+			FieldPacketStore.writeCode(settings, id, code.trim());
+			File tmp = new File(settings.inbox(), id + ".part");
+			Files.write(tmp.toPath(), action.toString().getBytes(StandardCharsets.UTF_8));
+			Files.move(tmp.toPath(), new File(settings.inbox(), id + FieldPacketStore.ACTION_EXTENSION).toPath(), StandardCopyOption.ATOMIC_MOVE);
+			logger.info("Input photo received: " + action.optString("Action") + " " + id + ", " + jpeg.length / 1024 + " KB");
+			reply(ex, 200, new JSONObject().put("Status", "Received").put("Action Id", id));
+		} catch (Throwable e) {
+			reply(ex, 500, status("Error", null, String.valueOf(e)));
+		}
+	}
+
+	// Photos whose action was refused (a wrong code) stay behind in the inbox: gone after a day.
+	private void forgetOldPhotos() {
+		File[] old = settings.inbox().listFiles((d, name) -> name.matches(FieldRecordActions.PHOTO_PATTERN));
+		for (int i = 0; old != null && i < old.length; i++) {
+			if (System.currentTimeMillis() - old[i].lastModified() > 24 * 3600 * 1000L
+					&& !new File(settings.inbox(), FieldPacketStore.idOf(old[i]) + FieldPacketStore.ACTION_EXTENSION).isFile()) old[i].delete();
 		}
 	}
 

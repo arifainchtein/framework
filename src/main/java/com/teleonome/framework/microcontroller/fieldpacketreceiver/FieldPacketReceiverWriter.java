@@ -110,6 +110,12 @@ public class FieldPacketReceiverWriter extends BufferedWriter {
 			} catch (Throwable t) {  // e.g. the Anthropic SDK missing from the jar: ingestion must go on regardless
 				logger.warn("Field record analysis not started: " + t);
 			}
+			// inputs whose bag photo Claude is to read (2026-12-03) - the same way, on a thread of its own
+			try {
+				InputIdentifier.startIfIdle(settings);
+			} catch (Throwable t) {
+				logger.warn("Input identification not started: " + t);
+			}
 		} else {
 			ingestionResults = "Ok";
 		}

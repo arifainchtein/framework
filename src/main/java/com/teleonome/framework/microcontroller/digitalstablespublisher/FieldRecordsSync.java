@@ -47,6 +47,9 @@ import com.teleonome.framework.utils.Utils;
  * <li>"photo/&lt;record id&gt;/&lt;file&gt;" - {"recordId", "file", "jpeg": base64}: a copy 1024 px on its long side,
  *     shrunk further only if it must, to fit the message size devicesheart takes. The originals stay here, where
  *     Claude analyses them.</li>
+ * <li>"input/&lt;input id&gt;" - {"inputId", "input"} (2026-12-03): a fertilizer or the like, as in its input.json
+ *     (FieldInputs); the index lists them as "inputs": [{"inputId", "photos": [files]}].</li>
+ * <li>"inputphoto/&lt;input id&gt;/&lt;file&gt;" - {"inputId", "file", "jpeg": base64}: its bag, shrunk like a photo.</li>
  * </ul>
  * devicesheart says in each acknowledgement how big a message it takes ("maxMessageBytes"; a message over it makes the
  * broker drop the connection, and with it the readings). Photos wait until it has said so, and are made to fit it:
@@ -102,7 +105,7 @@ public class FieldRecordsSync {
 			int maxMessage = state.optInt("Max Message Bytes", 0);  // devicesheart's, from its acknowledgements
 			for (Item it : items) {
 				if (out.size() >= max) break;
-				if (it.key.startsWith("photo/") && maxMessage <= 0) continue;  // until devicesheart said how big it takes
+				if ((it.key.startsWith("photo/") || it.key.startsWith("inputphoto/")) && maxMessage <= 0) continue;  // until devicesheart said how big it takes
 				if (it.hash.equals(acked.optString(it.key, ""))) continue;
 				JSONObject s = sent.optJSONObject(it.key);
 				if (s != null && it.hash.equals(s.optString("Hash")) && now - s.optLong("At", 0) < RESEND_UNACKED_MS) continue;
@@ -191,7 +194,7 @@ public class FieldRecordsSync {
 	 * "Outcome", "Refused"}. "Up To Date" counts the items Digital Stables acknowledged as they are now.
 	 */
 	public static synchronized JSONObject status() {
-		return status(null);
+		return status((String) null);
 	}
 
 	/**
@@ -199,13 +202,22 @@ public class FieldRecordsSync {
 	 * "Photos To Go" (2026-12-03, for the area page).
 	 */
 	public static synchronized JSONObject status(String area) {
+		return status(it -> area == null || area.equals(it.area));
+	}
+
+	/** The same for the inputs and their bag photos only (2026-12-03, for the Inputs page). */
+	public static synchronized JSONObject inputsStatus() {
+		return status(it -> it.key.startsWith("input/") || it.key.startsWith("inputphoto/"));
+	}
+
+	private static JSONObject status(java.util.function.Predicate<Item> which) {
 		JSONObject answer = new JSONObject();
 		try {
 			List<Item> items = items(root());
 			JSONObject state = readState(), acked = child(state, "Acked");
 			int count = 0, upToDate = 0, visitsToGo = 0, photosToGo = 0;
 			for (Item it : items) {
-				if (area != null && !area.equals(it.area)) continue;
+				if (!which.test(it)) continue;
 				count++;
 				if (it.hash.equals(acked.optString(it.key, ""))) upToDate++;
 				else if (it.key.startsWith("visit/")) visitsToGo++;
@@ -302,7 +314,49 @@ public class FieldRecordsSync {
 				subjects.put(subject);
 			}
 		}
-		final JSONObject index = new JSONObject().put("kind", "index").put("areas", areas).put("subjects", subjects);
+		// the inputs (2026-12-03): fertilizers and the like, and the photos of their bags
+		List<Item> inputs = new ArrayList<Item>(), inputPhotos = new ArrayList<Item>();
+		JSONArray inputList = new JSONArray();
+		File[] inputDirs = new File(root, "inputs").listFiles(f -> f.isDirectory() && f.getName().matches("in-[0-9a-f]{8}"));
+		if (inputDirs != null) {
+			Arrays.sort(inputDirs);
+			synchronized (FieldPacketStore.RECORD_LOCK) {
+				for (File dir : inputDirs) {
+					final String inputId = dir.getName();
+					File inputFile = new File(dir, "input.json");
+					if (!inputFile.isFile()) continue;
+					JSONObject input;
+					try {
+						input = new JSONObject(FileUtils.readFileToString(inputFile, StandardCharsets.UTF_8));
+					} catch (Exception e) {
+						logger.warn("field records: unreadable " + inputFile + ": " + e.getMessage());
+						continue;
+					}
+					final String inputText = input.toString();
+					inputs.add(new Item("input/" + inputId, hash(inputText), null) {
+						JSONObject message(int maxMessageBytes) {
+							return new JSONObject().put("kind", "input").put("inputId", inputId).put("input", new JSONObject(inputText));
+						}
+					});
+					JSONArray files = new JSONArray(), list = input.optJSONArray("Photos");
+					for (int p = 0; list != null && p < list.length(); p++) {
+						final String file = list.optJSONObject(p) == null ? "" : list.getJSONObject(p).optString("File");
+						final File photo = new File(dir, file);
+						if (!file.matches(ID_PATTERN) || !photo.isFile()) continue;
+						files.put(file);
+						inputPhotos.add(new Item("inputphoto/" + inputId + "/" + file, photo.length() + "-" + photo.lastModified(), null) {
+							JSONObject message(int maxMessageBytes) throws IOException {
+								byte[] jpeg = shrink(photo, Math.min(MAX_JPEG_BYTES, (maxMessageBytes - MESSAGE_OVERHEAD_BYTES) / 4 * 3));
+								return new JSONObject().put("kind", "inputphoto").put("inputId", inputId).put("file", file)
+										.put("jpeg", Base64.getEncoder().encodeToString(jpeg));
+							}
+						});
+					}
+					inputList.put(new JSONObject().put("inputId", inputId).put("photos", files));
+				}
+			}
+		}
+		final JSONObject index = new JSONObject().put("kind", "index").put("areas", areas).put("subjects", subjects).put("inputs", inputList);
 		final String indexText = index.toString();
 		List<Item> all = new ArrayList<Item>();
 		all.add(new Item("index", hash(indexText), null) {
@@ -311,7 +365,9 @@ public class FieldRecordsSync {
 			}
 		});
 		all.addAll(visits);
+		all.addAll(inputs);
 		all.addAll(photos);
+		all.addAll(inputPhotos);
 		return all;
 	}
 
