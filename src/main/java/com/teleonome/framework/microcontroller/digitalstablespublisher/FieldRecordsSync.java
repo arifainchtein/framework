@@ -77,11 +77,12 @@ public class FieldRecordsSync {
 
 	/** One thing to send: its key, a hash of what it is now, and how to make its message (only when it is due). */
 	private static abstract class Item {
-		final String key, hash;
+		final String key, hash, area;  // area: the plant's or bed's area ("" for none, null for the index)
 
-		Item(String key, String hash) {
+		Item(String key, String hash, String area) {
 			this.key = key;
 			this.hash = hash;
+			this.area = area;
 		}
 
 		abstract JSONObject message(int maxMessageBytes) throws Exception;
@@ -168,18 +169,52 @@ public class FieldRecordsSync {
 	}
 
 	/**
+	 * "Send this area again" on an area's page (2026-12-03): forget what was acknowledged of that area's visits and
+	 * photos, and of the index, so the next pulses send them again. The other areas stay as they are.
+	 */
+	public static synchronized void requestResend(String area) throws Exception {
+		List<Item> items = items(root());
+		JSONObject state = readState(), acked = child(state, "Acked"), sent = child(state, "Sent");
+		for (Item it : items) {
+			if (it.area == null || it.area.equals(area)) {
+				acked.remove(it.key);
+				sent.remove(it.key);
+			}
+		}
+		state.remove("Refused");
+		state.put("Requested At", System.currentTimeMillis());
+		writeState(state);
+	}
+
+	/**
 	 * For the Field Records page: {"Items", "Up To Date", "Sent At", "Acked At", "Requested At", "Answered At",
 	 * "Outcome", "Refused"}. "Up To Date" counts the items Digital Stables acknowledged as they are now.
 	 */
 	public static synchronized JSONObject status() {
+		return status(null);
+	}
+
+	/**
+	 * The same for one area's visits and photos only (area null: everything, the index too), with "Visits To Go" and
+	 * "Photos To Go" (2026-12-03, for the area page).
+	 */
+	public static synchronized JSONObject status(String area) {
 		JSONObject answer = new JSONObject();
 		try {
 			List<Item> items = items(root());
 			JSONObject state = readState(), acked = child(state, "Acked");
-			int upToDate = 0;
-			for (Item it : items) if (it.hash.equals(acked.optString(it.key, ""))) upToDate++;
-			answer.put("Items", items.size());
+			int count = 0, upToDate = 0, visitsToGo = 0, photosToGo = 0;
+			for (Item it : items) {
+				if (area != null && !area.equals(it.area)) continue;
+				count++;
+				if (it.hash.equals(acked.optString(it.key, ""))) upToDate++;
+				else if (it.key.startsWith("visit/")) visitsToGo++;
+				else if (it.key.startsWith("photo/")) photosToGo++;
+			}
+			answer.put("Items", count);
 			answer.put("Up To Date", upToDate);
+			answer.put("Visits To Go", visitsToGo);
+			answer.put("Photos To Go", photosToGo);
 			for (String k : new String[] { "Sent At", "Acked At", "Requested At", "Answered At" }) answer.put(k, state.optLong(k, 0));
 			answer.put("Outcome", state.optString("Outcome", ""));
 			answer.put("Refused", state.optString("Refused", ""));
@@ -228,7 +263,8 @@ public class FieldRecordsSync {
 				subject.put("recordId", recordId);
 				subject.put("name", record.optString("Plant"));
 				subject.put("type", record.optString("Record Type", "Plant"));
-				subject.put("area", record.optString("Area", ""));
+				final String area = record.optString("Area", "");
+				subject.put("area", area);
 				subject.put("created", record.optString("Created", ""));
 				subject.put("lastUpdated", record.optString("Last Updated", ""));
 				JSONArray visitIds = new JSONArray(), photoFiles = new JSONArray();
@@ -240,7 +276,7 @@ public class FieldRecordsSync {
 					if (!packetId.matches(ID_PATTERN)) continue;
 					visitIds.put(packetId);
 					final String visitText = visit.toString();
-					visits.add(new Item("visit/" + recordId + "/" + packetId, hash(visitText)) {
+					visits.add(new Item("visit/" + recordId + "/" + packetId, hash(visitText), area) {
 						JSONObject message(int maxMessageBytes) {
 							return new JSONObject().put("kind", "visit").put("recordId", recordId).put("packetId", packetId).put("visit", new JSONObject(visitText));
 						}
@@ -252,7 +288,7 @@ public class FieldRecordsSync {
 						if (!file.matches(ID_PATTERN) || !photo.isFile()) continue;
 						photoFiles.put(file);
 						// a photo never changes in place: its size and time say whether it is the one acknowledged
-						photos.add(new Item("photo/" + recordId + "/" + file, photo.length() + "-" + photo.lastModified()) {
+						photos.add(new Item("photo/" + recordId + "/" + file, photo.length() + "-" + photo.lastModified(), area) {
 							JSONObject message(int maxMessageBytes) throws IOException {
 								byte[] jpeg = shrink(photo, Math.min(MAX_JPEG_BYTES, (maxMessageBytes - MESSAGE_OVERHEAD_BYTES) / 4 * 3));
 								return new JSONObject().put("kind", "photo").put("recordId", recordId).put("file", file)
@@ -269,7 +305,7 @@ public class FieldRecordsSync {
 		final JSONObject index = new JSONObject().put("kind", "index").put("areas", areas).put("subjects", subjects);
 		final String indexText = index.toString();
 		List<Item> all = new ArrayList<Item>();
-		all.add(new Item("index", hash(indexText)) {
+		all.add(new Item("index", hash(indexText), null) {
 			JSONObject message(int maxMessageBytes) {
 				return new JSONObject(indexText);
 			}

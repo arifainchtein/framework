@@ -87,11 +87,18 @@ public class FieldRecordPages {
 			html(ex, 200, indexPage());
 			return;
 		}
-		// "Update Digital Stables" (2026-12-02): send every field record to devices.digitalstables.com again. No code,
-		// like the water networks' button: it only sends this Teleonome's own records to its own customer page.
-		if (path.equals("/digitalstables") && "POST".equals(ex.getRequestMethod())) {
-			com.teleonome.framework.microcontroller.digitalstablespublisher.FieldRecordsSync.requestResend();
-			redirect(ex, "/fieldrecords/");
+		// "Send this area again" (2026-12-02, per area since 2026-12-03): send an area's records to
+		// devices.digitalstables.com again. No code, like the water networks' button: it only sends this Teleonome's
+		// own records to its own customer page. POST /fieldrecords/digitalstables/<area>
+		if (path.startsWith("/digitalstables/") && "POST".equals(ex.getRequestMethod())) {
+			String area = path.substring("/digitalstables/".length());
+			try {
+				com.teleonome.framework.microcontroller.digitalstablespublisher.FieldRecordsSync.requestResend(area);
+			} catch (Exception e) {
+				html(ex, 500, page("Not sent", "<p class=\"msg\">" + esc(e.getClass().getSimpleName() + ": " + e.getMessage()) + "</p>"));
+				return;
+			}
+			redirect(ex, "/fieldrecords/area/" + enc(area) + "/");
 			return;
 		}
 		if (path.equals("/subjects.json")) {
@@ -171,7 +178,6 @@ public class FieldRecordPages {
 		for (JSONObject r : subjects) if (r.optString("Area").isEmpty()) none.append(subjectCard(r));
 		if (none.length() > 0) sb.append("<h2 style=\"margin-top:16px\">Not in an area</h2><div class=\"m\">Open one and use Move to give it an area.</div>").append(none);
 		sb.append("<div class=\"card\"><h2><a href=\"analysis\">Analysis</a></h2><div class=\"m\">Claude's interpretation of each visit: API key, model, on/off.</div></div>");
-		sb.append(digitalStablesCard());
 		sb.append("<div class=\"card\"><h2>+ Area</h2>").append(CODE_BOX).append(newAreaForm()).append("</div>");
 		return page("Field Records", sb.toString());
 	}
@@ -191,6 +197,7 @@ public class FieldRecordPages {
 			n++;
 		}
 		if (n == 0) sb.append("<p class=\"m\">No plants or beds here yet. File one from <a href=\"/fieldrecords/arrivals/\">Arrivals</a>, or Move one here from its page.</p>");
+		else sb.append(digitalStablesCard(area));
 		String a = jsString(area);
 		sb.append("<div class=\"card\"><h2>Change this area</h2>").append(CODE_BOX)
 				.append("<form onsubmit=\"return frAct({Action:'renameArea',Name:").append(a).append(",'New Name':this.n.value},'frArea')\"><input name=\"n\" value=\"").append(esc(area)).append("\" maxlength=\"40\"><button>Rename</button></form>")
@@ -365,22 +372,31 @@ public class FieldRecordPages {
 		return page("Request log", sb.toString());
 	}
 
-	// What devices.digitalstables.com has of these records (FieldRecordsSync, 2026-12-02), and the button to send it all again.
-	private static String digitalStablesCard() {
-		JSONObject st = com.teleonome.framework.microcontroller.digitalstablespublisher.FieldRecordsSync.status();
-		StringBuilder sb = new StringBuilder("<div class=\"card\"><h2>Digital Stables</h2>");
+	// What the farm page on devices.digitalstables.com has of this area's visits and photos (FieldRecordsSync,
+	// 2026-12-02; on the area page since 2026-12-03), and the button to send them again.
+	private static String digitalStablesCard(String area) {
+		JSONObject st = com.teleonome.framework.microcontroller.digitalstablespublisher.FieldRecordsSync.status(area);
+		StringBuilder sb = new StringBuilder("<div class=\"card\"><h2>On devices.digitalstables.com</h2>");
 		if (st.has("Error")) {
 			sb.append("<div class=\"msg\">").append(esc(st.optString("Error"))).append("</div>");
 		} else {
 			int items = st.optInt("Items"), upToDate = st.optInt("Up To Date");
-			sb.append("<div>").append(upToDate == items ? "Up to date" : upToDate + " of " + items + " items there, the rest go at the next Publish To DigitalStables")
-					.append("</div><div class=\"m\">Areas, plants and beds, visits, analyses and photos (shrunk to 1024 px), shown read-only on the farm's page.");
-			if (st.optLong("Acked At") > 0) sb.append(" Last acknowledged ").append(esc(new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm").format(new java.util.Date(st.optLong("Acked At"))))).append(".");
-			sb.append("</div>");
+			if (upToDate == items) {
+				sb.append("<div>&#10003; All there: every visit, analysis and photo of the ").append(esc(area)).append(" is on the farm page.</div>");
+			} else {
+				int v = st.optInt("Visits To Go"), ph = st.optInt("Photos To Go");
+				List<String> toGo = new java.util.ArrayList<String>();
+				if (v > 0) toGo.add(v + (v == 1 ? " visit" : " visits"));
+				if (ph > 0) toGo.add(ph + (ph == 1 ? " photo" : " photos"));
+				sb.append("<div><b>Sending:</b> ").append(upToDate).append(" of ").append(items).append(" there")
+						.append(toGo.isEmpty() ? "" : ", " + String.join(" and ", toGo) + " to go").append(".</div>")
+						.append("<div class=\"m\">A few go each time Annabelle publishes to Digital Stables (photos are big, so fewer at a time). Reload to see it move.</div>");
+			}
+			if (st.optLong("Acked At") > 0) sb.append("<div class=\"m\">Last confirmed by Digital Stables ").append(esc(new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm").format(new java.util.Date(st.optLong("Acked At"))))).append(".</div>");
 			if (!st.optString("Refused").isEmpty()) sb.append("<div class=\"msg\">Refused: ").append(esc(st.optString("Refused"))).append("</div>");
 		}
-		sb.append("<form method=\"post\" action=\"/fieldrecords/digitalstables\"><button>Update Digital Stables</button>")
-				.append("<span class=\"m\">sends everything again</span></form></div>");
+		sb.append("<form method=\"post\" action=\"/fieldrecords/digitalstables/").append(enc(area)).append("\"><button class=\"sec\">Send the ").append(esc(area)).append(" again</button>")
+				.append("<span class=\"m\">only if the farm page is missing something</span></form></div>");
 		return sb.toString();
 	}
 
