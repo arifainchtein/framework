@@ -49,11 +49,19 @@ import com.anthropic.models.beta.messages.MessageCreateParams;
  *   maxPhotos=6                           photos per visit sent with the request
  *   maxVisitsPerRun=3
  * A visit that fails is retried after RETRY_AFTER_MS; a refusal is recorded as an analysis (no retry).
+ *
+ * Every request to Claude, answered or failed, is logged (2026-12-02) as one JSON line in FieldPackets/analysis-log.jsonl:
+ *   {"At", "Plant", "Record Id", "Packet Id", "Visit Time", "Model Asked", "Model", "Effort", "Photos Sent", "Prompt",
+ *    "Ok", "Stop Reason", "Seconds", "Usage", "Cost USD", "Answer", "Error"}
+ * The prompt is the text part only (the photos are counted, not copied). Over LOG_MAX_BYTES it moves to
+ * analysis-log.1.jsonl and starts again. Shown on the Analysis page's "Request log" (FieldRecordPages).
  */
 public class FieldRecordAnalyzer {
 
 	public static final String PROPERTIES_FILE = "analysis.properties";
 	public static final String STATUS_FILE = "analysis-status.json";  // the last outcome, for the Analysis page
+	public static final String LOG_FILE = "analysis-log.jsonl";       // every request - see the class comment
+	private static final long LOG_MAX_BYTES = 5L * 1024 * 1024;
 	private static final long RETRY_AFTER_MS = 30 * 60 * 1000L;
 	private static final Logger logger = Logger.getLogger(FieldRecordAnalyzer.class);
 
@@ -133,8 +141,25 @@ public class FieldRecordAnalyzer {
 				Long failed = failedAt.get(key);
 				if (failed != null && System.currentTimeMillis() - failed < RETRY_AFTER_MS) continue;
 				if (client == null) client = client(p);
+				JSONObject log = new JSONObject();
+				log.put("At", new SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z").format(new Date()));
+				log.put("Plant", record.optString("Plant"));
+				log.put("Record Id", dir.getName());
+				log.put("Packet Id", visit.optString("Packet Id"));
+				log.put("Visit Time", visit.optString("Visit Time"));
+				log.put("Model Asked", p.getProperty("model", "claude-opus-5-5").trim());
+				log.put("Effort", p.getProperty("effort", "high").trim());
+				long started = System.currentTimeMillis();
 				try {
-					JSONObject analysis = analyze(client, p, record, i, dir);
+					JSONObject analysis = analyze(client, p, record, i, dir, log);
+					log.put("Ok", true);
+					log.put("Model", analysis.optString("Model"));
+					log.put("Stop Reason", analysis.optString("Stop Reason"));
+					log.put("Usage", analysis.optJSONObject("Usage"));
+					log.put("Cost USD", analysis.optString("Cost USD"));
+					log.put("Answer", analysis.optString("Text"));
+					log.put("Seconds", (System.currentTimeMillis() - started) / 1000.0);
+					appendLog(settings, log);
 					// the spend first: the answer was paid for even if writing it fails
 					AnalysisSpend.addSpend(settings, record.optString("Plant"), analysis.optString("Model"), new java.math.BigDecimal(analysis.optString("Cost USD", "0")));
 					addAnalysis(recordFile, visit.optString("Packet Id"), analysis);
@@ -142,12 +167,31 @@ public class FieldRecordAnalyzer {
 					status(settings, true, "Analysed " + record.optString("Plant") + " (" + analysis.optString("Model") + ", about $" + analysis.optString("Cost USD") + ")");
 					logger.info("Analysed " + key + " (" + analysis.optString("Stop Reason") + ")");
 				} catch (Exception e) {
+					if (!log.has("Ok")) {  // the request itself failed (an answer that could not be written is logged already)
+						log.put("Ok", false);
+						log.put("Error", String.valueOf(e));
+						log.put("Seconds", (System.currentTimeMillis() - started) / 1000.0);
+						appendLog(settings, log);
+					}
 					failedAt.put(key, System.currentTimeMillis());
 					status(settings, false, "Could not analyse " + record.optString("Plant") + ": " + e.getMessage() + " - trying again in " + RETRY_AFTER_MS / 60000 + " min");
 					logger.warn("Could not analyse " + key + ", trying again in " + RETRY_AFTER_MS / 60000 + " min: " + e);
 				}
 				done++;
 			}
+		}
+	}
+
+	private static void appendLog(FieldPacketSettings s, JSONObject entry) {
+		try {
+			File f = new File(s.root, LOG_FILE);
+			if (f.isFile() && f.length() > LOG_MAX_BYTES) {
+				Files.move(f.toPath(), new File(s.root, "analysis-log.1.jsonl").toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+			}
+			Files.write(f.toPath(), (entry.toString() + "\n").getBytes(StandardCharsets.UTF_8),
+					java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
+		} catch (Exception e) {
+			logger.warn("Cannot write the analysis log: " + e);  // the analysis itself goes on
 		}
 	}
 
@@ -169,7 +213,7 @@ public class FieldRecordAnalyzer {
 		return AnthropicOkHttpClient.fromEnv();  // ANTHROPIC_API_KEY
 	}
 
-	private static JSONObject analyze(AnthropicClient client, Properties p, JSONObject record, int visitIndex, File dir) throws Exception {
+	private static JSONObject analyze(AnthropicClient client, Properties p, JSONObject record, int visitIndex, File dir, JSONObject log) throws Exception {
 		String model = p.getProperty("model", "claude-opus-5-5").trim();
 		int maxPhotos = Integer.parseInt(p.getProperty("maxPhotos", "6").trim());
 		JSONArray visits = record.getJSONArray("Visits");
@@ -208,6 +252,8 @@ public class FieldRecordAnalyzer {
 		}
 		text.append("\n").append(sent).append(" photo(s) of this visit are attached above.");
 		content.add(BetaContentBlockParam.ofText(text.toString()));
+		log.put("Prompt", text.toString());
+		log.put("Photos Sent", sent);
 
 		MessageCreateParams params = MessageCreateParams.builder()
 				.model(model)

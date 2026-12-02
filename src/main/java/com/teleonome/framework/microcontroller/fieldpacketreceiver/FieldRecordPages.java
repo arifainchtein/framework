@@ -95,6 +95,10 @@ public class FieldRecordPages {
 			html(ex, 200, analysisPage());
 			return;
 		}
+		if (path.equals("/analysis/log")) {
+			html(ex, 200, analysisLogPage());
+			return;
+		}
 		if (path.equals("/new-area")) {
 			html(ex, 200, page("+ Area", "<h1>New area</h1>" + CODE_BOX + newAreaForm()));
 			return;
@@ -300,6 +304,59 @@ public class FieldRecordPages {
 
 	// Analysis (2026-11-27): paste the Anthropic API key, pick model and effort, on/off - a setAnalysis action. The
 	// key never comes back to the page: only whether one is saved and its last 4 characters.
+	// The Analysis page's "Request log" (2026-12-02): FieldPackets/analysis-log.jsonl (FieldRecordAnalyzer.LOG_FILE -
+	// named here, not referenced, so this page doesn't load the Anthropic SDK), newest first, the last LOG_PAGE_MAX.
+	private static final int LOG_PAGE_MAX = 200;
+	private String analysisLogPage() throws IOException {
+		StringBuilder sb = new StringBuilder("<nav><a href=\"/fieldrecords/\">Field Records</a> &middot; <a href=\"/fieldrecords/analysis\">Analysis</a></nav><h1>Request log</h1>");
+		File f = new File(settings.root, "analysis-log.jsonl");
+		List<String> lines = f.isFile() ? Files.readAllLines(f.toPath(), StandardCharsets.UTF_8) : new java.util.ArrayList<String>();
+		if (lines.isEmpty()) {
+			sb.append("<p class=\"m\">No requests yet. Requests made before the log existed (2026-12-02) are not in it; their answers are on each plant's page.</p>");
+			return page("Request log", sb.toString());
+		}
+		int ok = 0, failed = 0;
+		java.math.BigDecimal total = java.math.BigDecimal.ZERO;
+		for (String l : lines) {
+			try {
+				JSONObject j = new JSONObject(l);
+				if (j.optBoolean("Ok")) ok++; else failed++;
+				total = total.add(new java.math.BigDecimal(j.optString("Cost USD", "0").isEmpty() ? "0" : j.optString("Cost USD", "0")));
+			} catch (Exception e) {
+				// a torn line - skip it
+			}
+		}
+		sb.append("<div class=\"m\">").append(lines.size()).append(" requests: ").append(ok).append(" answered, ").append(failed)
+				.append(" failed &middot; about $").append(total.setScale(4, java.math.RoundingMode.HALF_UP).toPlainString())
+				.append(lines.size() > LOG_PAGE_MAX ? " &middot; showing the last " + LOG_PAGE_MAX : "").append("</div>");
+		for (int i = lines.size() - 1; i >= 0 && i >= lines.size() - LOG_PAGE_MAX; i--) {
+			JSONObject j;
+			try {
+				j = new JSONObject(lines.get(i));
+			} catch (Exception e) {
+				continue;
+			}
+			boolean good = j.optBoolean("Ok");
+			JSONObject u = j.optJSONObject("Usage");
+			sb.append("<div class=\"card\"><h2><a href=\"/fieldrecords/").append(enc(j.optString("Record Id"))).append("/\">")
+					.append(esc(j.optString("Plant"))).append("</a> <span class=\"").append(good ? "m" : "msg").append("\">")
+					.append(good ? esc(j.optString("Stop Reason")) : "failed").append("</span></h2>")
+					.append("<div class=\"m\">").append(esc(j.optString("At"))).append(" &middot; ")
+					.append(esc(j.optString("Model", j.optString("Model Asked")))).append(", effort ").append(esc(j.optString("Effort")))
+					.append(" &middot; ").append(j.optInt("Photos Sent")).append(" photo(s) &middot; ").append(j.optDouble("Seconds", 0)).append(" s");
+			if (u != null) {
+				sb.append(" &middot; ").append(u.optLong("Input Tokens")).append(" in / ").append(u.optLong("Output Tokens")).append(" out tokens");
+			}
+			if (!j.optString("Cost USD").isEmpty()) sb.append(" &middot; about $").append(esc(j.optString("Cost USD")));
+			sb.append("</div><div class=\"m\">Visit ").append(esc(j.optString("Visit Time"))).append(", packet ").append(esc(j.optString("Packet Id"))).append("</div>");
+			if (!good) sb.append("<div class=\"msg\">").append(esc(j.optString("Error"))).append("</div>");
+			sb.append("<details><summary>Prompt</summary><div class=\"an\">").append(esc(j.optString("Prompt"))).append("</div></details>");
+			if (good) sb.append("<details><summary>Answer</summary><div class=\"an\">").append(esc(j.optString("Answer"))).append("</div></details>");
+			sb.append("</div>");
+		}
+		return page("Request log", sb.toString());
+	}
+
 	private String analysisPage() throws IOException {
 		java.util.Properties p = new java.util.Properties();
 		File pf = new File(settings.root, "analysis.properties");
@@ -324,7 +381,8 @@ public class FieldRecordPages {
 			JSONObject j = read(st);
 			sb.append("<div class=\"").append(j.optBoolean("Ok") ? "m" : "msg").append("\">Last: ").append(esc(j.optString("Text"))).append(" (").append(esc(j.optString("At"))).append(")</div>");
 		}
-		sb.append("<div class=\"m\">Each filed visit that has no analysis yet is sent to Claude after an Async Cycle: its photos (up to 6), readings, note and the plant's earlier visits.</div></div>");
+		sb.append("<div class=\"m\">Each filed visit that has no analysis yet is sent to Claude after an Async Cycle: its photos (up to 6), readings, note and the plant's earlier visits.</div>");
+		sb.append("<div><a href=\"/fieldrecords/analysis/log\">Request log</a> <span class=\"m\">- every request to Claude: what was asked, the answer, tokens, cost, errors</span></div></div>");
 		// the estimated balance (AnalysisSpend)
 		JSONObject spend = AnalysisSpend.read(settings);
 		java.math.BigDecimal credits = AnalysisSpend.credits(spend), left = AnalysisSpend.balance(spend);
