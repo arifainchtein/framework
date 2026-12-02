@@ -55,6 +55,7 @@ public class FieldPacketReceiverMicroController extends MicroController {
 
 	public void init(JSONArray configParams) throws MicrocontrollerCommunicationException {
 		FieldPacketSettings settings = new FieldPacketSettings(configParams);
+		FieldPacketSettings.current = settings;  // for FieldRecordsSync (Publish To DigitalStables)
 		aWriter = new FieldPacketReceiverWriter(new StringWriter(), settings, aDenomeManager, hypothalamus);
 		aReader = new FieldPacketReceiverReader(new StringReader(""), aWriter);
 		if (aListener == null) {

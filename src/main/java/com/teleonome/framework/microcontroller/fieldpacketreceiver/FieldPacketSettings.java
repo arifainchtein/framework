@@ -14,6 +14,9 @@ import com.teleonome.framework.denome.DenomeUtils;
 public class FieldPacketSettings {
 
 	public static final String CONFIG_DENE_PREFIX = "Field Packet Receiver ";
+	// The receiver's settings once it started (2026-12-02), for FieldRecordsSync in the DigitalStables publisher,
+	// which runs in the same Hypothalamus and needs the Field Packets Directory. null until then.
+	public static volatile FieldPacketSettings current = null;
 
 	public int listenPort = 8095;
 	public File root = new File("/home/pi/Teleonome/FieldPackets");

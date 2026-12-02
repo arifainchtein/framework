@@ -160,6 +160,23 @@ public class DigitalStablesPublisherWriter extends BufferedWriter {
 				if (!WaterNetworksSync.lastError.isEmpty()) networksSent = "#waterNetworksError=" + WaterNetworksSync.lastError;
 				else justConnected = false;
 			}
+			// the Field Records (2026-12-02): areas, plants and beds, visits, analyses and shrunk photos, item by item
+			List<JSONObject> fieldItems = System.currentTimeMillis() < deadline
+					? FieldRecordsSync.due(aDenomeManager.getDenomeName(), FieldRecordsSync.MESSAGES_PER_PULSE) : new java.util.ArrayList<JSONObject>();
+			int fieldSent = 0;
+			for (JSONObject item : fieldItems) {
+				if (System.currentTimeMillis() > deadline) break;
+				MqttMessage itemMessage = new MqttMessage(item.toString().getBytes(StandardCharsets.UTF_8));
+				itemMessage.setQos(1);
+				client.publish("devices/" + login + "/" + FieldRecordsSync.TOPIC_LEAF, itemMessage);
+				FieldRecordsSync.sent(item);
+				fieldSent++;
+			}
+			if (fieldSent > 0) {
+				networksSent += "#fieldRecords=" + fieldSent;
+				logger.info("DigitalStables: sent " + fieldSent + " field record items");
+			}
+			if (!FieldRecordsSync.lastError.isEmpty()) networksSent += "#fieldRecordsError=" + FieldRecordsSync.lastError;
 			JSONArray alertsDue = WaterNetworkWatch.outbox();
 			for (int i = 0; i < alertsDue.length() && System.currentTimeMillis() < deadline; i++) {
 				MqttMessage alertMessage = new MqttMessage(alertsDue.getJSONObject(i).toString().getBytes(StandardCharsets.UTF_8));
@@ -204,6 +221,7 @@ public class DigitalStablesPublisherWriter extends BufferedWriter {
 		try {
 			JSONObject ack = new JSONObject(payload);
 			if (WaterNetworksSync.onAck(ack)) return;
+			if (FieldRecordsSync.onAck(ack)) return;
 			if (WaterNetworkWatch.onAck(ack)) return;
 			if (!ack.has("outboxId")) return;
 			String outcome = ack.optString("outcome", "");

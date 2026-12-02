@@ -87,6 +87,13 @@ public class FieldRecordPages {
 			html(ex, 200, indexPage());
 			return;
 		}
+		// "Update Digital Stables" (2026-12-02): send every field record to devices.digitalstables.com again. No code,
+		// like the water networks' button: it only sends this Teleonome's own records to its own customer page.
+		if (path.equals("/digitalstables") && "POST".equals(ex.getRequestMethod())) {
+			com.teleonome.framework.microcontroller.digitalstablespublisher.FieldRecordsSync.requestResend();
+			redirect(ex, "/fieldrecords/");
+			return;
+		}
 		if (path.equals("/subjects.json")) {
 			json(ex, subjectsJson());
 			return;
@@ -164,6 +171,7 @@ public class FieldRecordPages {
 		for (JSONObject r : subjects) if (r.optString("Area").isEmpty()) none.append(subjectCard(r));
 		if (none.length() > 0) sb.append("<h2 style=\"margin-top:16px\">Not in an area</h2><div class=\"m\">Open one and use Move to give it an area.</div>").append(none);
 		sb.append("<div class=\"card\"><h2><a href=\"analysis\">Analysis</a></h2><div class=\"m\">Claude's interpretation of each visit: API key, model, on/off.</div></div>");
+		sb.append(digitalStablesCard());
 		sb.append("<div class=\"card\"><h2>+ Area</h2>").append(CODE_BOX).append(newAreaForm()).append("</div>");
 		return page("Field Records", sb.toString());
 	}
@@ -355,6 +363,25 @@ public class FieldRecordPages {
 			sb.append("</div>");
 		}
 		return page("Request log", sb.toString());
+	}
+
+	// What devices.digitalstables.com has of these records (FieldRecordsSync, 2026-12-02), and the button to send it all again.
+	private static String digitalStablesCard() {
+		JSONObject st = com.teleonome.framework.microcontroller.digitalstablespublisher.FieldRecordsSync.status();
+		StringBuilder sb = new StringBuilder("<div class=\"card\"><h2>Digital Stables</h2>");
+		if (st.has("Error")) {
+			sb.append("<div class=\"msg\">").append(esc(st.optString("Error"))).append("</div>");
+		} else {
+			int items = st.optInt("Items"), upToDate = st.optInt("Up To Date");
+			sb.append("<div>").append(upToDate == items ? "Up to date" : upToDate + " of " + items + " items there, the rest go at the next Publish To DigitalStables")
+					.append("</div><div class=\"m\">Areas, plants and beds, visits, analyses and photos (shrunk to 1024 px), shown read-only on the farm's page.");
+			if (st.optLong("Acked At") > 0) sb.append(" Last acknowledged ").append(esc(new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm").format(new java.util.Date(st.optLong("Acked At"))))).append(".");
+			sb.append("</div>");
+			if (!st.optString("Refused").isEmpty()) sb.append("<div class=\"msg\">Refused: ").append(esc(st.optString("Refused"))).append("</div>");
+		}
+		sb.append("<form method=\"post\" action=\"/fieldrecords/digitalstables\"><button>Update Digital Stables</button>")
+				.append("<span class=\"m\">sends everything again</span></form></div>");
+		return sb.toString();
 	}
 
 	private String analysisPage() throws IOException {
