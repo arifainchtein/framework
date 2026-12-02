@@ -215,18 +215,20 @@ public class FieldRecordsSync {
 		try {
 			List<Item> items = items(root());
 			JSONObject state = readState(), acked = child(state, "Acked");
-			int count = 0, upToDate = 0, visitsToGo = 0, photosToGo = 0;
+			int count = 0, upToDate = 0, visitsToGo = 0, photosToGo = 0, inputsToGo = 0;
 			for (Item it : items) {
 				if (!which.test(it)) continue;
 				count++;
 				if (it.hash.equals(acked.optString(it.key, ""))) upToDate++;
 				else if (it.key.startsWith("visit/")) visitsToGo++;
-				else if (it.key.startsWith("photo/")) photosToGo++;
+				else if (it.key.startsWith("photo/") || it.key.startsWith("inputphoto/")) photosToGo++;
+				else if (it.key.startsWith("input/")) inputsToGo++;
 			}
 			answer.put("Items", count);
 			answer.put("Up To Date", upToDate);
 			answer.put("Visits To Go", visitsToGo);
 			answer.put("Photos To Go", photosToGo);
+			answer.put("Inputs To Go", inputsToGo);
 			for (String k : new String[] { "Sent At", "Acked At", "Requested At", "Answered At" }) answer.put(k, state.optLong(k, 0));
 			answer.put("Outcome", state.optString("Outcome", ""));
 			answer.put("Refused", state.optString("Refused", ""));

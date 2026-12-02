@@ -55,6 +55,9 @@ public class FieldRecordPages {
 			+ ".fi input,.fi select,.fi textarea{width:100%;box-sizing:border-box}textarea{font:inherit;padding:6px 8px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--fg)}"
 			+ ".tag{display:inline-block;padding:1px 7px;border-radius:10px;font-size:12px;font-weight:600;color:#fff;background:var(--muted)}.tag.ok{background:var(--link)}.tag.wait{background:var(--warn)}"
 			+ ".thumb{width:64px;height:64px;object-fit:cover;border-radius:6px;float:right;margin-left:8px}"
+			+ ".tb{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:4px 0 10px}.tb h1{margin:0}"
+			+ ".tbb{display:flex;gap:6px}.tbb a{text-decoration:none;font-size:14px;font-weight:600;padding:6px 12px;border-radius:999px;border:1px solid var(--line);color:var(--fg);background:var(--card)}"
+			+ ".tbb a.on{background:var(--link);border-color:var(--link);color:#fff}"
 			+ "</style>";
 
 	// Every form here: fields + a code -> POST /fieldaction, then wait for the Async Cycle and reload.
@@ -106,15 +109,26 @@ public class FieldRecordPages {
 		// "Send this area again" (2026-12-02, per area since 2026-12-03): send an area's records to
 		// devices.digitalstables.com again. No code, like the water networks' button: it only sends this Teleonome's
 		// own records to its own customer page. POST /fieldrecords/digitalstables/<area>
+		// The Digital Stables page (2026-12-03, the title bar's "Digital Stables" button): what is there, area by area.
+		// POST /fieldrecords/digitalstables/ sends everything again, POST /fieldrecords/digitalstables/<area> one area.
+		if (path.equals("/digitalstables")) {
+			redirect(ex, "/fieldrecords/digitalstables/");
+			return;
+		}
 		if (path.startsWith("/digitalstables/") && "POST".equals(ex.getRequestMethod())) {
 			String area = path.substring("/digitalstables/".length());
 			try {
-				com.teleonome.framework.microcontroller.digitalstablespublisher.FieldRecordsSync.requestResend(area);
+				if (area.isEmpty()) com.teleonome.framework.microcontroller.digitalstablespublisher.FieldRecordsSync.requestResend();
+				else com.teleonome.framework.microcontroller.digitalstablespublisher.FieldRecordsSync.requestResend(area);
 			} catch (Exception e) {
 				html(ex, 500, page("Not sent", "<p class=\"msg\">" + esc(e.getClass().getSimpleName() + ": " + e.getMessage()) + "</p>"));
 				return;
 			}
-			redirect(ex, "/fieldrecords/area/" + enc(area) + "/");
+			redirect(ex, "/fieldrecords/digitalstables/");
+			return;
+		}
+		if (path.equals("/digitalstables/")) {
+			html(ex, 200, digitalStablesPage());
 			return;
 		}
 		// Inputs (2026-12-03): /inputs/, /inputs/<input id>/, /inputs/<input id>/<photo>
@@ -196,14 +210,10 @@ public class FieldRecordPages {
 	// ---------------------------------------------------------------- pages
 
 	private String indexPage() throws IOException {
-		StringBuilder sb = new StringBuilder("<h1>Field Records</h1>");
+		StringBuilder sb = new StringBuilder(titleBar("Field Records", null));
 		List<JSONObject> arrivals = FieldSubjects.arrivals(settings);
 		sb.append("<div class=\"card\"><h2><a href=\"arrivals/\">Arrivals</a> ").append(arrivals.isEmpty() ? "" : "<span class=\"badge\">" + arrivals.size() + "</span>")
 				.append("</h2><div class=\"m\">").append(arrivals.isEmpty() ? "Nothing waiting to be filed." : "Visits waiting to be filed into a plant or bed.").append("</div></div>");
-		List<JSONObject> inputs = FieldInputs.list(settings);
-		sb.append("<div class=\"card\"><h2><a href=\"inputs/\">Inputs</a></h2><div class=\"m\">")
-				.append(inputs.isEmpty() ? "Fertilizers and the like: add one from a photo of its bag." : inputs.size() + (inputs.size() == 1 ? " input" : " inputs") + " - fertilizers and the like, from a photo of the bag.")
-				.append("</div></div>");
 		JSONArray areas = FieldSubjects.areas(settings);
 		List<JSONObject> subjects = FieldSubjects.subjects(settings);
 		sb.append("<h2>Areas</h2><div class=\"grid\">");
@@ -231,7 +241,7 @@ public class FieldRecordPages {
 
 	private String areaPage(String area) throws IOException {
 		if (!FieldSubjects.areaExists(settings, area)) return page("No such area", "<nav><a href=\"/fieldrecords/\">Field Records</a></nav><p>There is no area " + esc(area) + ".</p>");
-		StringBuilder sb = new StringBuilder("<nav><a href=\"/fieldrecords/\">Field Records</a></nav><h1>" + esc(area) + "</h1>");
+		StringBuilder sb = new StringBuilder("<nav><a href=\"/fieldrecords/\">Field Records</a></nav>" + titleBar(esc(area), null));
 		int n = 0;
 		for (JSONObject r : FieldSubjects.subjects(settings)) {
 			if (!area.equals(r.optString("Area"))) continue;
@@ -239,7 +249,6 @@ public class FieldRecordPages {
 			n++;
 		}
 		if (n == 0) sb.append("<p class=\"m\">No plants or beds here yet. File one from <a href=\"/fieldrecords/arrivals/\">Arrivals</a>, or Move one here from its page.</p>");
-		else sb.append(digitalStablesCard(area));
 		String a = jsString(area);
 		sb.append("<div class=\"card\"><h2>Change this area</h2>").append(CODE_BOX)
 				.append("<form onsubmit=\"return frAct({Action:'renameArea',Name:").append(a).append(",'New Name':this.n.value},'frArea')\"><input name=\"n\" value=\"").append(esc(area)).append("\" maxlength=\"40\"><button>Rename</button></form>")
@@ -249,7 +258,7 @@ public class FieldRecordPages {
 	}
 
 	private String arrivalsPage() throws IOException {
-		StringBuilder sb = new StringBuilder("<nav><a href=\"/fieldrecords/\">Field Records</a></nav><h1>Arrivals</h1>");
+		StringBuilder sb = new StringBuilder("<nav><a href=\"/fieldrecords/\">Field Records</a></nav>" + titleBar("Arrivals", null));
 		List<JSONObject> arrivals = FieldSubjects.arrivals(settings);
 		if (arrivals.isEmpty()) return page("Arrivals", sb.append("<p class=\"m\">Nothing waiting. Visits for a plant or bed Annabelle already knows go straight to it.</p>").toString());
 		sb.append("<p class=\"m\">Each visit below is waiting for you to say which plant or bed it is for.</p>").append(CODE_BOX);
@@ -303,7 +312,7 @@ public class FieldRecordPages {
 		StringBuilder sb = new StringBuilder("<nav><a href=\"/fieldrecords/\">Field Records</a>"
 				+ (area.isEmpty() ? "" : " &rsaquo; <a href=\"/fieldrecords/area/" + enc(area) + "/\">" + esc(area) + "</a>")
 				+ " &middot; <a href=\"record.json\">record.json</a></nav>"
-				+ "<h1>" + esc(r.optString("Plant")) + " <span class=\"m\">" + esc(r.optString("Record Type", "Plant")) + "</span></h1>"
+				+ titleBar(esc(r.optString("Plant")) + " <span class=\"m\">" + esc(r.optString("Record Type", "Plant")) + "</span>", null)
 				+ "<p class=\"m\">" + (area.isEmpty() ? "Not in an area" : "In " + esc(area)) + " &middot; record since " + esc(r.optString("Created")) + "</p>");
 		JSONArray visits = r.optJSONArray("Visits");
 		if (visits == null) visits = new JSONArray();
@@ -414,38 +423,69 @@ public class FieldRecordPages {
 		return page("Request log", sb.toString());
 	}
 
-	// What the farm page on devices.digitalstables.com has of this area's visits and photos (FieldRecordsSync,
-	// 2026-12-02; on the area page since 2026-12-03), and the button to send them again.
-	private static String digitalStablesCard(String area) {
-		JSONObject st = com.teleonome.framework.microcontroller.digitalstablespublisher.FieldRecordsSync.status(area);
-		StringBuilder sb = new StringBuilder("<div class=\"card\"><h2>On devices.digitalstables.com</h2>");
-		if (st.has("Error")) {
-			sb.append("<div class=\"msg\">").append(esc(st.optString("Error"))).append("</div>");
-		} else {
-			int items = st.optInt("Items"), upToDate = st.optInt("Up To Date");
-			if (upToDate == items) {
-				sb.append("<div>&#10003; All there: every visit, analysis and photo of the ").append(esc(area)).append(" is on the farm page.</div>");
-			} else {
-				int v = st.optInt("Visits To Go"), ph = st.optInt("Photos To Go");
-				List<String> toGo = new java.util.ArrayList<String>();
-				if (v > 0) toGo.add(v + (v == 1 ? " visit" : " visits"));
-				if (ph > 0) toGo.add(ph + (ph == 1 ? " photo" : " photos"));
-				sb.append("<div><b>Sending:</b> ").append(upToDate).append(" of ").append(items).append(" there")
-						.append(toGo.isEmpty() ? "" : ", " + String.join(" and ", toGo) + " to go").append(".</div>")
-						.append("<div class=\"m\">A few go each time Annabelle publishes to Digital Stables (photos are big, so fewer at a time). Reload to see it move.</div>");
-			}
-			if (st.optLong("Acked At") > 0) sb.append("<div class=\"m\">Last confirmed by Digital Stables ").append(esc(new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm").format(new java.util.Date(st.optLong("Acked At"))))).append(".</div>");
-			if (!st.optString("Refused").isEmpty()) sb.append("<div class=\"msg\">Refused: ").append(esc(st.optString("Refused"))).append("</div>");
+	// The title, and on the right the "Digital Stables (x)" and "Inputs" buttons (2026-12-03): x, when there is any, is how
+	// many items devices.digitalstables.com does not have yet. on: the button of the page this is ("digitalstables" | "inputs").
+	private static String titleBar(String titleHtml, String on) {
+		JSONObject st = com.teleonome.framework.microcontroller.digitalstablespublisher.FieldRecordsSync.status();
+		int toGo = st.has("Error") ? 0 : Math.max(0, st.optInt("Items") - st.optInt("Up To Date"));
+		return "<div class=\"tb\"><h1>" + titleHtml + "</h1><div class=\"tbb\">"
+				+ "<a href=\"/fieldrecords/digitalstables/\"" + ("digitalstables".equals(on) ? " class=\"on\"" : "") + " title=\"What devices.digitalstables.com has of these records\">Digital Stables"
+				+ (toGo > 0 ? " (" + toGo + ")" : "") + "</a>"
+				+ "<a href=\"/fieldrecords/inputs/\"" + ("inputs".equals(on) ? " class=\"on\"" : "") + ">Inputs</a></div></div>";
+	}
+
+	// What devices.digitalstables.com has (FieldRecordsSync, 2026-12-02; its own page since 2026-12-03): everything, then
+	// area by area and the inputs, each with Send again.
+	private String digitalStablesPage() throws IOException {
+		StringBuilder sb = new StringBuilder("<nav><a href=\"/fieldrecords/\">Field Records</a></nav>").append(titleBar("Digital Stables", "digitalstables"));
+		sb.append("<p class=\"m\">The farm's page on devices.digitalstables.com shows these records read-only. A few items go each time Annabelle "
+				+ "publishes to Digital Stables (photos are big, so fewer at a time); this page shows what has arrived there.</p>");
+		JSONObject all = com.teleonome.framework.microcontroller.digitalstablespublisher.FieldRecordsSync.status();
+		if (all.has("Error")) return page("Digital Stables", sb.append("<p class=\"msg\">").append(esc(all.optString("Error"))).append("</p>").toString());
+		int items = all.optInt("Items"), there = all.optInt("Up To Date");
+		sb.append("<div class=\"card\"><h2>").append(there == items ? "&#10003; All there" : "Sending: " + there + " of " + items + " there").append("</h2>");
+		if (there != items) sb.append("<div>").append(toGo(all)).append("</div>");
+		if (all.optLong("Acked At") > 0) sb.append("<div class=\"m\">Last confirmed by Digital Stables ").append(esc(new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm").format(new java.util.Date(all.optLong("Acked At"))))).append(".</div>");
+		if (!all.optString("Refused").isEmpty()) sb.append("<div class=\"msg\">Refused: ").append(esc(all.optString("Refused"))).append("</div>");
+		sb.append("</div>");
+		sb.append("<table><tr><th>What</th><th>There</th><th></th></tr>");
+		JSONArray areas = FieldSubjects.areas(settings);
+		for (int i = 0; i < areas.length(); i++) row(sb, areas.getJSONObject(i).optString("Name"),
+				com.teleonome.framework.microcontroller.digitalstablespublisher.FieldRecordsSync.status(areas.getJSONObject(i).optString("Name")), areas.getJSONObject(i).optString("Name"));
+		row(sb, "Not in an area", com.teleonome.framework.microcontroller.digitalstablespublisher.FieldRecordsSync.status(""), "");
+		row(sb, "Inputs", com.teleonome.framework.microcontroller.digitalstablespublisher.FieldRecordsSync.inputsStatus(), null);
+		sb.append("</table>");
+		sb.append("<form method=\"post\" action=\"/fieldrecords/digitalstables/\" onsubmit=\"return confirm('Send every record, photo and input again?')\">")
+				.append("<button class=\"sec\">Send everything again</button><span class=\"m\">only if the farm page is missing something</span></form>");
+		return page("Digital Stables", sb.toString());
+	}
+
+	// one row of the Digital Stables page; area: the area to send again ("" = the ones in no area), null = no button
+	private static void row(StringBuilder sb, String what, JSONObject st, String area) {
+		int items = st.optInt("Items"), there = st.optInt("Up To Date");
+		if (items == 0 && area != null) return;
+		sb.append("<tr><td>").append(esc(what)).append("</td><td>").append(there == items ? "&#10003; all " + items : there + " of " + items + " - " + toGo(st)).append("</td><td>");
+		if (area != null && !area.isEmpty()) {
+			sb.append("<form method=\"post\" action=\"/fieldrecords/digitalstables/").append(enc(area)).append("\" style=\"margin:0\"><button class=\"sec\">Send again</button></form>");
 		}
-		sb.append("<form method=\"post\" action=\"/fieldrecords/digitalstables/").append(enc(area)).append("\"><button class=\"sec\">Send the ").append(esc(area)).append(" again</button>")
-				.append("<span class=\"m\">only if the farm page is missing something</span></form></div>");
-		return sb.toString();
+		sb.append("</td></tr>");
+	}
+
+	private static String toGo(JSONObject st) {
+		int v = st.optInt("Visits To Go"), ph = st.optInt("Photos To Go"), in = st.optInt("Inputs To Go");
+		int rest = st.optInt("Items") - st.optInt("Up To Date") - v - ph - in;  // the index: the list of areas, plants and beds
+		List<String> parts = new java.util.ArrayList<String>();
+		if (rest > 0) parts.add("the list of plants");
+		if (v > 0) parts.add(v + (v == 1 ? " visit" : " visits"));
+		if (in > 0) parts.add(in + (in == 1 ? " input" : " inputs"));
+		if (ph > 0) parts.add(ph + (ph == 1 ? " photo" : " photos"));
+		return parts.isEmpty() ? "" : String.join(", ", parts) + " to go";
 	}
 
 	// ---------------------------------------------------------------- inputs (2026-12-03, FieldInputs)
 
 	private String inputsPage() throws IOException {
-		StringBuilder sb = new StringBuilder("<nav><a href=\"/fieldrecords/\">Field Records</a></nav><h1>Inputs</h1>"
+		StringBuilder sb = new StringBuilder("<nav><a href=\"/fieldrecords/\">Field Records</a></nav>" + titleBar("Inputs", "inputs")
 				+ "<p class=\"m\">What goes on the plants and beds - fertilizers, Epsom salt, compost - shared by all of them. Take a photo of the bag: "
 				+ "Claude reads the label, you check it and save it, and it can be chosen when fertilizing.</p>");
 		sb.append("<div class=\"card\"><h2>+ Add input</h2>").append(CODE_BOX)
@@ -458,11 +498,6 @@ public class FieldRecordPages {
 		sb.append("<div class=\"grid\">");
 		for (JSONObject in : inputs) sb.append(inputCard(in));
 		sb.append("</div>");
-		JSONObject st = com.teleonome.framework.microcontroller.digitalstablespublisher.FieldRecordsSync.inputsStatus();
-		if (!st.has("Error") && st.optInt("Items") > 0) {
-			int items = st.optInt("Items"), there = st.optInt("Up To Date");
-			sb.append("<p class=\"m\">On devices.digitalstables.com: ").append(there == items ? "&#10003; all there." : there + " of " + items + " there, the rest go at the next publishes.").append("</p>");
-		}
 		return page("Inputs", sb.toString());
 	}
 
@@ -489,7 +524,7 @@ public class FieldRecordPages {
 		String id = in.optString("Input Id"), state = in.optString("State"), name = in.optString("Name");
 		String idJs = jsString(id);
 		StringBuilder sb = new StringBuilder("<nav><a href=\"/fieldrecords/\">Field Records</a> &rsaquo; <a href=\"/fieldrecords/inputs/\">Inputs</a></nav>");
-		sb.append("<h1>").append(esc(name.isEmpty() ? "New input" : name)).append(" ").append(stateTag(state)).append("</h1>");
+		sb.append(titleBar(esc(name.isEmpty() ? "New input" : name) + " " + stateTag(state), "inputs"));
 		if (!in.optString("Brand").isEmpty() || !in.optString("Kind").isEmpty()) {
 			sb.append("<p class=\"m\">").append(esc(in.optString("Brand"))).append(in.optString("Brand").isEmpty() ? "" : " &middot; ").append(esc(in.optString("Kind")))
 					.append(in.optString("NPK").isEmpty() ? "" : " &middot; NPK " + esc(in.optString("NPK"))).append("</p>");
@@ -519,7 +554,7 @@ public class FieldRecordPages {
 					.append(idf.optString("Cost USD").isEmpty() ? "" : ", about $" + esc(idf.optString("Cost USD"))).append(".")
 					.append(idf.optString("Unreadable").isEmpty() ? "" : " Could not read: " + esc(idf.optString("Unreadable"))).append("</p>");
 		}
-		// the fields, to check and save
+		// the fields, to check and save (named f_..., so they never shadow a form's own properties)
 		sb.append("<div class=\"card\"><h2>").append(FieldInputs.STATE_READY.equals(state) ? "Details" : "Check and save").append("</h2>").append(CODE_BOX)
 				.append("<form onsubmit=\"return frAct({Action:'saveInput','Input Id':").append(idJs)
 				.append(",Kind:this.f_kind.value,Name:this.f_name.value,Brand:this.f_brand.value,Form:this.f_form.value,Unit:this.f_unit.value,NPK:this.f_npk.value,")
