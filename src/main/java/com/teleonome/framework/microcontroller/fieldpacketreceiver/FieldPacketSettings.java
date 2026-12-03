@@ -26,6 +26,7 @@ public class FieldPacketSettings {
 
 	public FieldPacketSettings(JSONArray configParams) {
 		acceptedTypes.add("SoilVisit");
+		for (String t : ALWAYS_ACCEPTED) acceptedTypes.add(t);
 		if (configParams == null) return;
 		for (int i = 0; i < configParams.length(); i++) {
 			JSONObject dene = configParams.optJSONObject(i);
@@ -63,7 +64,12 @@ public class FieldPacketSettings {
 				break;
 			}
 		}
+		for (String t : ALWAYS_ACCEPTED) acceptedTypes.add(t);
 	}
+
+	// CareRound (2026-12-04, CareRoundPacketProcessor) is always accepted, even when the denome's "Accepted Packet
+	// Types" says only SoilVisit: it only adds care entries to plants and beds that exist, with the same code check.
+	public static final String[] ALWAYS_ACCEPTED = { "CareRound" };
 
 	public File inbox() { return new File(root, "inbox"); }
 	public File store() { return new File(root, "store"); }

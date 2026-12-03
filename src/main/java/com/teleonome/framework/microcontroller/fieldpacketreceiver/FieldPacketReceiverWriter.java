@@ -233,9 +233,11 @@ public class FieldPacketReceiverWriter extends BufferedWriter {
 				Files.move(zip.toPath(), new File(dir, "packet.zip").toPath());
 				FieldPacketStore.forgetCode(settings, packetId);
 				FieldPacketStore.writeJson(new File(dir, FieldPacket.MANIFEST), packet.getManifest());
+				// what it did, for GET /fieldpacket/<id> (a CareRound's "Orangerie, 12 plants: ...")
+				if (where.has("Summary")) Files.write(new File(dir, FieldPacketStore.RESULT_FILE).toPath(), where.optString("Summary").getBytes(java.nio.charset.StandardCharsets.UTF_8));
 				ingested++;
 				logger.info("Field packet ingested: " + packet.getPacketType() + " " + packetId + " -> "
-						+ (where.has("Record Id") ? "record " + where.optString("Record Id") : "Arrivals"));
+						+ (where.has("Record Id") ? "record " + where.optString("Record Id") : where.has("Summary") ? where.optString("Summary") : "Arrivals"));
 			} catch (FieldPacketException e) {
 				rejected++;
 				logger.warn("Field packet " + packetId + " rejected: " + e.getMessage());

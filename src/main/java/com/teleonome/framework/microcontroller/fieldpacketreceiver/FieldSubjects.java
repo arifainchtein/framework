@@ -218,6 +218,23 @@ public class FieldSubjects {
 	public static final String CARE_ID_PATTERN = "care-[0-9a-f]{8}";
 
 	public static String addCare(FieldPacketSettings s, String recordId, JSONObject a) throws IOException, FieldPacketException {
+		JSONObject c = careEntry(s, a, null);
+		synchronized (FieldPacketStore.RECORD_LOCK) {
+			File f = recordFile(s, recordId);
+			if (f == null) throw new FieldPacketException("no plant or bed " + recordId);
+			JSONObject r = readJson(f);
+			JSONArray care = r.optJSONArray("Care");
+			if (care == null) r.put("Care", care = new JSONArray());
+			care.put(c);
+			r.put("Last Updated", now());
+			FieldPacketStore.writeJson(f, r);
+			return r.optString("Plant") + ": " + c.optString("Kind").toLowerCase() + " " + c.optString("Time");
+		}
+	}
+
+	// One care entry, checked and made, not yet written: {"Kind", "Time"?, "Litres" | "Inputs", "Note"} as addCare takes
+	// it. inputCache: the inputs already read (a round reads each one once), or null.
+	static JSONObject careEntry(FieldPacketSettings s, JSONObject a, java.util.Map<String, JSONObject> inputCache) throws IOException, FieldPacketException {
 		String kind = a.optString("Kind");
 		if (!Arrays.asList(CARE_KINDS).contains(kind)) throw new FieldPacketException("care is Irrigated or Fertilized, not " + kind);
 		JSONObject c = new JSONObject();
@@ -237,8 +254,12 @@ public class FieldSubjects {
 				if (g == null) continue;
 				String inputId = g.optString("Input Id");
 				if (!inputId.matches(FieldInputs.ID_PATTERN)) throw new FieldPacketException("no input " + inputId);
-				JSONObject input = FieldInputs.read(s, inputId);
-				if (input == null) throw new FieldPacketException("no input " + inputId);
+				JSONObject input = inputCache == null ? null : inputCache.get(inputId);
+				if (input == null) {
+					input = FieldInputs.read(s, inputId);
+					if (input == null) throw new FieldPacketException("no input " + inputId);
+					if (inputCache != null) inputCache.put(inputId, input);
+				}
 				double amount = g.optDouble("Amount", Double.NaN);
 				if (Double.isNaN(amount) || amount <= 0 || amount > 1000000) throw new FieldPacketException("how much " + (input.optString("Name").isEmpty() ? inputId : input.optString("Name")) + "?");
 				String unit = g.optString("Unit");
@@ -252,16 +273,63 @@ public class FieldSubjects {
 		String note = a.optString("Note").trim();
 		c.put("Note", note.length() > 1000 ? note.substring(0, 1000) : note);
 		c.put("Created", now());
+		return c;
+	}
+
+	// A care round (2026-12-04, CareRoundPacketProcessor): many entries for many plants and beds, from one walk
+	// through an area, all or nothing. entries: [{"Record Id", + what careEntry takes}]. Every entry is checked
+	// first; one that is wrong refuses the whole round, naming the plant ("Lemon 3: how many litres?"), and nothing
+	// is written. Then each record is read and written once, under RECORD_LOCK. Each entry keeps the round's id
+	// ("Round Id"), so a round can be found again. Returns e.g. "12 plants: 11 irrigated (240 L), 6 fertilized".
+	public static final int MAX_ROUND_ENTRIES = 400;
+
+	public static String addCareRound(FieldPacketSettings s, String roundId, JSONArray entries) throws IOException, FieldPacketException {
+		if (entries == null || entries.length() == 0) throw new FieldPacketException("the round has no entries");
+		if (entries.length() > MAX_ROUND_ENTRIES) throw new FieldPacketException("a round has at most " + MAX_ROUND_ENTRIES + " entries");
 		synchronized (FieldPacketStore.RECORD_LOCK) {
-			File f = recordFile(s, recordId);
-			if (f == null) throw new FieldPacketException("no plant or bed " + recordId);
-			JSONObject r = readJson(f);
-			JSONArray care = r.optJSONArray("Care");
-			if (care == null) r.put("Care", care = new JSONArray());
-			care.put(c);
-			r.put("Last Updated", now());
-			FieldPacketStore.writeJson(f, r);
-			return r.optString("Plant") + ": " + kind.toLowerCase() + " " + time;
+			java.util.Map<String, JSONObject> inputCache = new java.util.HashMap<String, JSONObject>();
+			java.util.Map<String, File> files = new java.util.LinkedHashMap<String, File>();
+			java.util.Map<String, JSONObject> records = new java.util.HashMap<String, JSONObject>();
+			java.util.Map<String, List<JSONObject>> made = new java.util.LinkedHashMap<String, List<JSONObject>>();
+			int irrigated = 0, fertilized = 0;
+			double litres = 0;
+			for (int i = 0; i < entries.length(); i++) {
+				JSONObject e = entries.optJSONObject(i);
+				if (e == null) throw new FieldPacketException("entry " + (i + 1) + " is not an entry");
+				String recordId = e.optString("Record Id");
+				if (!records.containsKey(recordId)) {
+					File f = recordFile(s, recordId);
+					if (f == null) throw new FieldPacketException("no plant or bed " + (e.optString("Name").isEmpty() ? recordId : e.optString("Name") + " (" + recordId + ")") + " - deleted?");
+					files.put(recordId, f);
+					records.put(recordId, readJson(f));
+				}
+				String name = records.get(recordId).optString("Plant", recordId);
+				JSONObject c;
+				try {
+					c = careEntry(s, e, inputCache);
+				} catch (FieldPacketException x) {
+					throw new FieldPacketException(name + ": " + x.getMessage());
+				}
+				c.put("Round Id", roundId);
+				made.computeIfAbsent(recordId, k -> new ArrayList<JSONObject>()).add(c);
+				if (c.has("Litres")) {
+					irrigated++;
+					litres += c.optDouble("Litres");
+				} else fertilized++;
+			}
+			// all checked: write
+			String updated = now();
+			for (java.util.Map.Entry<String, List<JSONObject>> m : made.entrySet()) {
+				JSONObject r = records.get(m.getKey());
+				JSONArray care = r.optJSONArray("Care");
+				if (care == null) r.put("Care", care = new JSONArray());
+				for (JSONObject c : m.getValue()) care.put(c);
+				r.put("Last Updated", updated);
+				FieldPacketStore.writeJson(files.get(m.getKey()), r);
+			}
+			return made.size() + (made.size() == 1 ? " plant: " : " plants: ") + irrigated + " irrigated"
+					+ (irrigated > 0 ? " (" + (litres == Math.rint(litres) ? String.valueOf((long) litres) : String.valueOf(Math.round(litres * 10) / 10.0)) + " L)" : "")
+					+ ", " + fertilized + " fertilized";
 		}
 	}
 

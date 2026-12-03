@@ -20,8 +20,9 @@ import com.sun.net.httpserver.HttpExchange;
  *   GET /fieldrecords/arrivals/              visits waiting to be filed, each with a File form
  *   GET /fieldrecords/arrivals/<id>/<photo>
  *   GET /fieldrecords/new-area               just the "+ Area" form (the pill of that name)
- *   GET /fieldrecords/subjects.json          {"Areas": [..], "Subjects": [{"Record Id","Name","Type","Area","Visits","Last Visit"}]}
- *                                            - Paula's "For" list
+ *   GET /fieldrecords/subjects.json          {"Areas": [..], "Subjects": [{"Record Id","Name","Type","Area","Visits","Last Visit",
+ *                                            "Size","Recommendation"?,"Last Irrigated"?,"Last Fertilized"?}], "Inputs": [..], "Arrivals"}
+ *                                            - Paula's "For" list and Care Round
  *   GET /fieldrecords/<record id>/           one plant or bed: readings over time, its visits, photos, analyses; Move
  *   GET /fieldrecords/<record id>/<file>     a photo, or record.json
  *   GET /fieldrecords/inputs/                fertilizers and the like (FieldInputs, 2026-12-03); "+ Add input" from a photo
@@ -740,12 +741,37 @@ public class FieldRecordPages {
 		for (JSONObject r : FieldSubjects.subjects(settings)) {
 			JSONArray visits = r.optJSONArray("Visits");
 			int n = visits == null ? 0 : visits.length();
-			subjects.put(new JSONObject().put("Record Id", r.optString("Record Id")).put("Name", r.optString("Plant"))
+			JSONObject x = new JSONObject().put("Record Id", r.optString("Record Id")).put("Name", r.optString("Plant"))
 					.put("Type", r.optString("Record Type", FieldSubjects.TYPE_PLANT)).put("Area", r.optString("Area"))
-					.put("Visits", n).put("Last Visit", n > 0 ? visits.getJSONObject(n - 1).optString("Visit Time") : ""));
+					.put("Visits", n).put("Last Visit", n > 0 ? visits.getJSONObject(n - 1).optString("Visit Time") : "");
+			// for Paula's Care Round (2026-12-04): size, Claude's advice, and the last watering and feed
+			x.put("Size", r.optString("Size"));
+			JSONObject rec = recommendation(r);
+			if (rec != null) x.put("Recommendation", rec);
+			JSONArray care = r.optJSONArray("Care");
+			for (int i = 0; care != null && i < care.length(); i++) {
+				JSONObject c = care.getJSONObject(i);
+				String key = "Last " + c.optString("Kind");  // Last Irrigated, Last Fertilized: the latest Time (a round can be entered a day late)
+				if (x.has(key) && x.getJSONObject(key).optString("Time").compareTo(c.optString("Time")) > 0) continue;
+				JSONObject last = new JSONObject().put("Time", c.optString("Time"));
+				if (c.has("Litres")) last.put("Litres", c.optDouble("Litres"));
+				if (c.has("Inputs")) last.put("Inputs", c.getJSONArray("Inputs"));
+				x.put(key, last);
+			}
+			subjects.put(x);
+		}
+		// the fertilizers a care entry can name (as careDialog offers them), for Paula's Care Round
+		JSONArray inputs = new JSONArray();
+		for (JSONObject in : FieldInputs.list(settings)) {
+			String st = in.optString("State");
+			if (st.equals("Identifying") || st.equals("Failed") || in.optString("Name").isEmpty()) continue;
+			String unit = in.optString("Unit");
+			if (!java.util.Arrays.asList(FieldSubjects.UNITS).contains(unit)) unit = "Liquid".equals(in.optString("Form")) ? "ml" : "g";
+			inputs.put(new JSONObject().put("Input Id", in.optString("Input Id")).put("Name", in.optString("Name")).put("Brand", in.optString("Brand"))
+					.put("Kind", in.optString("Kind")).put("Unit", unit).put("Label Rate", in.optString("Label Rate")));
 		}
 		// Arrivals: how many visits wait to be filed (the Home page's "Arrivals (n)" pill, 2026-12-03)
-		return new JSONObject().put("Areas", areas).put("Subjects", subjects).put("Arrivals", FieldSubjects.arrivals(settings).size()).toString();
+		return new JSONObject().put("Areas", areas).put("Subjects", subjects).put("Inputs", inputs).put("Arrivals", FieldSubjects.arrivals(settings).size()).toString();
 	}
 
 	// ---------------------------------------------------------------- pieces

@@ -146,6 +146,14 @@ public class FieldPacketStore {
 				if (new File(t, packetId).isDirectory()) {
 					o.put("State", "Ingested");
 					o.put("Packet Type", t.getName());
+					File result = new File(new File(t, packetId), RESULT_FILE);
+					if (result.isFile()) {
+						try {
+							o.put("Result", new String(Files.readAllBytes(result.toPath()), StandardCharsets.UTF_8).trim());
+						} catch (IOException e) {
+							// the state is still right
+						}
+					}
 					return o;
 				}
 			}
@@ -153,6 +161,8 @@ public class FieldPacketStore {
 		o.put("State", "Unknown");
 		return o;
 	}
+
+	public static final String RESULT_FILE = "result.txt";
 
 	public static File storeDir(FieldPacketSettings s, String type, String packetId) {
 		return new File(new File(s.store(), type), packetId);
