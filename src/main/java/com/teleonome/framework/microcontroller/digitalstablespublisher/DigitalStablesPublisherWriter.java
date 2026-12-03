@@ -68,6 +68,7 @@ public class DigitalStablesPublisherWriter extends BufferedWriter {
 	private long lastPrune = 0;
 	// a new connection: send the water networks again, whatever was acknowledged before
 	private boolean justConnected = false;
+	private boolean justConnectedForTabs = false;   // the Home page tabs go again after a reconnect (HomeTabsSync)
 
 	public DigitalStablesPublisherWriter(Writer out, JSONArray configParams, DenomeManager d, Hypothalamus h) {
 		super(out);
@@ -160,6 +161,21 @@ public class DigitalStablesPublisherWriter extends BufferedWriter {
 				if (!WaterNetworksSync.lastError.isEmpty()) networksSent = "#waterNetworksError=" + WaterNetworksSync.lastError;
 				else justConnected = false;
 			}
+			// the Home page tabs (2026-12-03): the farm page shows them read-only, made only here
+			JSONObject homeTabs = System.currentTimeMillis() < deadline ? HomeTabsSync.due(aDenomeManager, justConnectedForTabs) : null;
+			if (homeTabs != null) {
+				MqttMessage tabsMessage = new MqttMessage(homeTabs.toString().getBytes(StandardCharsets.UTF_8));
+				tabsMessage.setQos(1);
+				client.publish("devices/" + login + "/" + HomeTabsSync.TOPIC_LEAF, tabsMessage);
+				HomeTabsSync.sent(homeTabs);
+				justConnectedForTabs = false;
+				networksSent += "#homeTabs=" + homeTabs.getJSONArray("tabs").length();
+				logger.info("DigitalStables: sent " + homeTabs.getJSONArray("tabs").length() + " home page tabs");
+			} else if (HomeTabsSync.lastError.isEmpty()) {
+				justConnectedForTabs = false;
+			} else {
+				networksSent += "#homeTabsError=" + HomeTabsSync.lastError;
+			}
 			// the Field Records (2026-12-02): areas, plants and beds, visits, analyses and shrunk photos, item by item
 			List<JSONObject> fieldItems = System.currentTimeMillis() < deadline
 					? FieldRecordsSync.due(aDenomeManager.getDenomeName(), FieldRecordsSync.MESSAGES_PER_PULSE) : new java.util.ArrayList<JSONObject>();
@@ -213,6 +229,7 @@ public class DigitalStablesPublisherWriter extends BufferedWriter {
 		client.connect(options);
 		client.subscribe("devices/" + login + "/ack", 1, (topic, message) -> onAck(new String(message.getPayload(), StandardCharsets.UTF_8)));
 		justConnected = true;
+		justConnectedForTabs = true;
 		logger.warn("DigitalStables: connected to " + server + " as " + login + " for Annabelle " + annabelleSerialNumber);
 	}
 
@@ -221,6 +238,7 @@ public class DigitalStablesPublisherWriter extends BufferedWriter {
 		try {
 			JSONObject ack = new JSONObject(payload);
 			if (WaterNetworksSync.onAck(ack)) return;
+			if (HomeTabsSync.onAck(ack)) return;
 			if (FieldRecordsSync.onAck(ack)) return;
 			if (WaterNetworkWatch.onAck(ack)) return;
 			if (!ack.has("outboxId")) return;

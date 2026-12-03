@@ -3158,6 +3158,11 @@ public class DenomeManager {
 		return purposeNucleus;
 	}
 
+	/** The Human Interface nucleus, kept like the Purpose one (2026-12-03, HomeTabsSync reads the Home page tabs there). */
+	public JSONObject getHumanInterfaceNucleus(){
+		return humanInterfaceNucleus;
+	}
+
 	public boolean registerTeleonome(String teleonomeName, String status, String operationMode, String identity, String networkName, String teleonomeAddress){
 		return aDBManager.registerTeleonome(  teleonomeName,   status,  operationMode,  identity,  networkName,  teleonomeAddress);
 	}
