@@ -51,7 +51,7 @@ public class FieldRecordPages {
 			+ "button{background:var(--link);color:#fff;border:0;cursor:pointer}button.sec{background:transparent;color:var(--fg);border:1px solid var(--line)}"
 			+ ".badge{display:inline-block;min-width:20px;padding:1px 7px;border-radius:10px;background:var(--warn);color:#fff;font-size:13px;text-align:center}"
 			+ ".msg{font-size:13px;color:var(--warn)}.msg:empty{display:none}nav{font-size:14px;margin-bottom:6px}"
-			+ ".fi{display:grid;grid-template-columns:auto 1fr;gap:6px 10px;align-items:start;margin:8px 0}.fi label{color:var(--muted);font-size:13px;padding-top:7px}"
+			+ ".fi{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 10px;align-items:start;margin:8px 0}.fi label{color:var(--muted);font-size:13px;padding-top:7px}"
 			+ ".fi input,.fi select,.fi textarea{width:100%;box-sizing:border-box}textarea{font:inherit;padding:6px 8px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--fg)}"
 			+ ".tag{display:inline-block;padding:1px 7px;border-radius:10px;font-size:12px;font-weight:600;color:#fff;background:var(--muted)}.tag.ok{background:var(--link)}.tag.wait{background:var(--warn)}"
 			+ ".thumb{width:64px;height:64px;object-fit:cover;border-radius:6px;float:right;margin-left:8px}"
@@ -60,8 +60,8 @@ public class FieldRecordPages {
 			+ ".tbb a.on{background:var(--link);border-color:var(--link);color:#fff}"
 			+ ".cb{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.cbad{font-size:12px;font-weight:600;padding:3px 10px;border-radius:999px;border:0;cursor:pointer;color:#fff;background:var(--muted)}"
 			+ ".cbad.irr{background:#1971c2}.cbad.rec{background:var(--link)}"
-			+ "dialog{border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);width:min(520px,92vw)}dialog::backdrop{background:rgba(0,0,0,.4)}"
-			+ ".row{display:flex;gap:6px;margin-bottom:6px}.row .in{flex:1;min-width:0}.row .amt{width:90px}"
+			+ "dialog{border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);width:min(520px,92vw);box-sizing:border-box;overflow-x:hidden}div.fer{min-width:0}@media(max-width:560px){dialog .fi{grid-template-columns:minmax(0,1fr);gap:2px}dialog .fi label{padding-top:6px}}dialog::backdrop{background:rgba(0,0,0,.4)}"
+			+ ".row{display:flex;gap:6px;margin-bottom:6px}.fi .row .in{flex:1 1 auto;width:auto;min-width:0}.fi .row .amt,.fi .row .un{flex:0 0 72px;width:72px}"
 			+ "</style>";
 
 	// Every form here: fields + a code -> POST /fieldaction, then wait for the Async Cycle and reload.
@@ -833,7 +833,7 @@ public class FieldRecordPages {
 		}
 		StringBuilder units = new StringBuilder();
 		for (String u : FieldSubjects.UNITS) units.append("<option>").append(u).append("</option>");
-		return "<template id=\"frRowT\"><div class=\"row\"><select class=\"in\">" + opts + "</select><input class=\"amt\" type=\"number\" step=\"any\" min=\"0\" placeholder=\"amount\"><select class=\"un\">" + units + "</select></div></template>"
+		return "<template id=\"frRowT\"><div class=\"row\"><select class=\"in\">" + opts + "</select><input class=\"amt\" type=\"number\" step=\"any\" min=\"0\" placeholder=\"qty\"><select class=\"un\">" + units + "</select></div></template>"
 				+ "<dialog id=\"frCareD\"><form onsubmit=\"return frCareSend(this)\" style=\"display:block\"><h2 id=\"frCareT\"></h2><div class=\"fi\">"
 				+ "<label class=\"irr\">Litres</label><input class=\"irr\" name=\"litres\" type=\"number\" step=\"any\" min=\"0\">"
 				+ "<label class=\"fer\">Fertilizer</label><div class=\"fer\"><div id=\"frRows\"></div><button type=\"button\" class=\"sec\" onclick=\"return frRow()\">+ Another</button> "
