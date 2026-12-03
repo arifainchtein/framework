@@ -40,7 +40,7 @@ import com.teleonome.framework.utils.Utils;
  * devices/&lt;login&gt;/fieldrecords, {"kind", "key", "hash", "teleonome", "sentAt", ...}:
  * <ul>
  * <li>"index" - {"areas": [names], "subjects": [{"recordId", "name", "type", "area", "created", "lastUpdated",
- *     "visits": [packet ids], "photos": [files]}]}: what exists now. devicesheart drops the visits and photos it has
+ *     "visits": [packet ids], "photos": [files], "size", "care": [as in record.json], "recommendation"}]}: what exists now. devicesheart drops the visits and photos it has
  *     for this Teleonome that are not listed, so what is deleted or moved here goes there too.</li>
  * <li>"visit/&lt;record id&gt;/&lt;packet id&gt;" - {"recordId", "packetId", "visit"}: the visit as in record.json
  *     (readings, note, photo names, analyses). Sent again when it changes, e.g. when its analysis is added.</li>
@@ -281,6 +281,11 @@ public class FieldRecordsSync {
 				subject.put("area", area);
 				subject.put("created", record.optString("Created", ""));
 				subject.put("lastUpdated", record.optString("Last Updated", ""));
+				// since 2026-12-03: its size and what was done to it (Irrigated / Fertilized), small enough to ride in the index
+				subject.put("size", record.optString("Size", ""));
+				subject.put("care", record.optJSONArray("Care") == null ? new JSONArray() : record.getJSONArray("Care"));
+				JSONObject rec = com.teleonome.framework.microcontroller.fieldpacketreceiver.FieldRecordPages.recommendation(record);
+				if (rec != null) subject.put("recommendation", rec);
 				JSONArray visitIds = new JSONArray(), photoFiles = new JSONArray();
 				JSONArray recordVisits = record.optJSONArray("Visits");
 				for (int i = 0; recordVisits != null && i < recordVisits.length(); i++) {

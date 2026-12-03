@@ -58,11 +58,15 @@ public class FieldRecordPages {
 			+ ".tb{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:4px 0 10px}.tb h1{margin:0}"
 			+ ".tbb{display:flex;gap:6px}.tbb a{text-decoration:none;font-size:14px;font-weight:600;padding:6px 12px;border-radius:999px;border:1px solid var(--line);color:var(--fg);background:var(--card)}"
 			+ ".tbb a.on{background:var(--link);border-color:var(--link);color:#fff}"
+			+ ".cb{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.cbad{font-size:12px;font-weight:600;padding:3px 10px;border-radius:999px;border:0;cursor:pointer;color:#fff;background:var(--muted)}"
+			+ ".cbad.irr{background:#1971c2}.cbad.rec{background:var(--link)}"
+			+ "dialog{border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);width:min(520px,92vw)}dialog::backdrop{background:rgba(0,0,0,.4)}"
+			+ ".row{display:flex;gap:6px;margin-bottom:6px}.row .in{flex:1;min-width:0}.row .amt{width:90px}"
 			+ "</style>";
 
 	// Every form here: fields + a code -> POST /fieldaction, then wait for the Async Cycle and reload.
 	private static final String SCRIPT = "<script>"
-			+ "function frCode(){var c=document.getElementById('frCode');var v=c?c.value.trim():'';if(!/^\\d{6}$/.test(v)){alert('Type the 6-digit code first (at the top of the page).');return null;}"
+			+ "function frCode(){var c=document.getElementById('frCode'),d=document.getElementById('frCode2');var v=(d&&d.value.trim())||(c?c.value.trim():'');if(!/^\\d{6}$/.test(v)){alert('Type the 6-digit code first (at the top of the page).');return null;}"
 			+ "try{sessionStorage.setItem('frCode',v)}catch(e){}return v;}"
 			+ "function frAct(action,msgId,go){var code=frCode();if(!code)return false;var m=document.getElementById(msgId);if(m)m.textContent='Sending...';"
 			+ "fetch('/fieldaction',{method:'POST',headers:{'X-Totp-Code':code,'Content-Type':'application/json'},body:JSON.stringify(action)})"
@@ -83,7 +87,23 @@ public class FieldRecordPages {
 			+ "if(m)m.textContent='Waiting for the next Async Cycle (Annabelle checks the code, then Claude reads the label)...';frWait(j['Action Id'],m,0,frInputPage);})"
 			+ ".catch(function(){if(m)m.textContent='Could not reach the receiver.'});},'image/jpeg',0.85);};"
 			+ "img.onerror=function(){if(m)m.textContent='That photo cannot be read here - try a JPEG.';};img.src=URL.createObjectURL(f);return false;}"
-			+ "document.addEventListener('DOMContentLoaded',function(){var c=document.getElementById('frCode');try{var v=sessionStorage.getItem('frCode');if(c&&v)c.value=v}catch(e){}});"
+			+ "document.addEventListener('DOMContentLoaded',function(){try{var v=sessionStorage.getItem('frCode');['frCode','frCode2'].forEach(function(i){var c=document.getElementById(i);if(c&&v)c.value=v})}catch(e){}});"
+			// the Irrigate / Fertilize popup (careDialog)
+			+ "function frPad(n){return(n<10?'0':'')+n}"
+			+ "function frCare(kind,id,name,litres){var d=document.getElementById('frCareD');if(!d)return;var f=d.querySelector('form');f.dataset.kind=kind;f.dataset.id=id;"
+			+ "document.getElementById('frCareT').textContent=(kind==='Irrigated'?'Irrigate ':'Fertilize ')+name;"
+			+ "d.querySelectorAll('.irr').forEach(function(e){e.style.display=kind==='Irrigated'?'':'none'});d.querySelectorAll('.fer').forEach(function(e){e.style.display=kind==='Irrigated'?'none':''});"
+			+ "f.litres.value=litres||'';f.note.value='';document.getElementById('frRows').innerHTML='';frRow();var t=new Date();"
+			+ "f.time.value=t.getFullYear()+'-'+frPad(t.getMonth()+1)+'-'+frPad(t.getDate())+'T'+frPad(t.getHours())+':'+frPad(t.getMinutes());"
+			+ "document.getElementById('frCareMsg').textContent='';d.showModal();return false;}"
+			+ "function frRow(){var r=document.getElementById('frRowT').content.firstElementChild.cloneNode(true);var i=r.querySelector('.in'),u=r.querySelector('.un');"
+			+ "i.onchange=function(){var o=i.options[i.selectedIndex];if(o&&o.dataset.unit)u.value=o.dataset.unit};i.onchange();document.getElementById('frRows').appendChild(r);return false;}"
+			+ "function frCareSend(f){var a={Action:'addCare','Record Id':f.dataset.id,Kind:f.dataset.kind,Time:f.time.value,Note:f.note.value};"
+			+ "if(a.Kind==='Irrigated'){a.Litres=parseFloat(f.litres.value);if(!(a.Litres>0)){alert('How many litres?');return false;}}"
+			+ "else{a.Inputs=[];var bad=false;document.querySelectorAll('#frRows .row').forEach(function(r){var i=r.querySelector('.in').value,n=parseFloat(r.querySelector('.amt').value);"
+			+ "if(!i)return;if(!(n>0)){bad=true;return;}a.Inputs.push({'Input Id':i,Amount:n,Unit:r.querySelector('.un').value})});"
+			+ "if(bad){alert('Give an amount for each fertilizer.');return false;}if(!a.Inputs.length){alert('Choose a fertilizer.');return false;}}"
+			+ "return frAct(a,'frCareMsg');}"
 			+ "</script>";
 
 	private static final String CODE_BOX = "<form onsubmit=\"return false\"><label class=\"m\" for=\"frCode\">6-digit code (for changes)</label>"
@@ -124,11 +144,12 @@ public class FieldRecordPages {
 				html(ex, 500, page("Not sent", "<p class=\"msg\">" + esc(e.getClass().getSimpleName() + ": " + e.getMessage()) + "</p>"));
 				return;
 			}
-			redirect(ex, "/fieldrecords/digitalstables/");
+			String q = ex.getRequestURI().getRawQuery();
+			redirect(ex, "/fieldrecords/digitalstables/" + (q == null ? "" : "?" + q));
 			return;
 		}
 		if (path.equals("/digitalstables/")) {
-			html(ex, 200, digitalStablesPage());
+			html(ex, 200, digitalStablesPage(ex.getRequestURI().getRawQuery()));
 			return;
 		}
 		// Inputs (2026-12-03): /inputs/, /inputs/<input id>/, /inputs/<input id>/<photo>
@@ -210,7 +231,7 @@ public class FieldRecordPages {
 	// ---------------------------------------------------------------- pages
 
 	private String indexPage() throws IOException {
-		StringBuilder sb = new StringBuilder(titleBar("Field Records", null));
+		StringBuilder sb = new StringBuilder(titleBar("Field Records", "", "Field Records"));
 		List<JSONObject> arrivals = FieldSubjects.arrivals(settings);
 		sb.append("<div class=\"card\"><h2><a href=\"arrivals/\">Arrivals</a> ").append(arrivals.isEmpty() ? "" : "<span class=\"badge\">" + arrivals.size() + "</span>")
 				.append("</h2><div class=\"m\">").append(arrivals.isEmpty() ? "Nothing waiting to be filed." : "Visits waiting to be filed into a plant or bed.").append("</div></div>");
@@ -231,6 +252,7 @@ public class FieldRecordPages {
 		if (none.length() > 0) sb.append("<h2 style=\"margin-top:16px\">Not in an area</h2><div class=\"m\">Open one and use Move to give it an area.</div>").append(none);
 		sb.append("<div class=\"card\"><h2><a href=\"analysis\">Analysis</a></h2><div class=\"m\">Claude's interpretation of each visit: API key, model, on/off.</div></div>");
 		sb.append("<div class=\"card\"><h2>+ Area</h2>").append(CODE_BOX).append(newAreaForm()).append("</div>");
+		if (none.length() > 0) sb.append(careDialog());
 		return page("Field Records", sb.toString());
 	}
 
@@ -241,13 +263,14 @@ public class FieldRecordPages {
 
 	private String areaPage(String area) throws IOException {
 		if (!FieldSubjects.areaExists(settings, area)) return page("No such area", "<nav><a href=\"/fieldrecords/\">Field Records</a></nav><p>There is no area " + esc(area) + ".</p>");
-		StringBuilder sb = new StringBuilder("<nav><a href=\"/fieldrecords/\">Field Records</a></nav>" + titleBar(esc(area), null));
+		StringBuilder sb = new StringBuilder("<nav><a href=\"/fieldrecords/\">Field Records</a></nav>" + titleBar(esc(area), "area/" + area + "/", area));
 		int n = 0;
 		for (JSONObject r : FieldSubjects.subjects(settings)) {
 			if (!area.equals(r.optString("Area"))) continue;
 			sb.append(subjectCard(r));
 			n++;
 		}
+		if (n > 0) sb.append(careDialog());
 		if (n == 0) sb.append("<p class=\"m\">No plants or beds here yet. File one from <a href=\"/fieldrecords/arrivals/\">Arrivals</a>, or Move one here from its page.</p>");
 		String a = jsString(area);
 		sb.append("<div class=\"card\"><h2>Change this area</h2>").append(CODE_BOX)
@@ -258,7 +281,7 @@ public class FieldRecordPages {
 	}
 
 	private String arrivalsPage() throws IOException {
-		StringBuilder sb = new StringBuilder("<nav><a href=\"/fieldrecords/\">Field Records</a></nav>" + titleBar("Arrivals", null));
+		StringBuilder sb = new StringBuilder("<nav><a href=\"/fieldrecords/\">Field Records</a></nav>" + titleBar("Arrivals", "arrivals/", "Arrivals"));
 		List<JSONObject> arrivals = FieldSubjects.arrivals(settings);
 		if (arrivals.isEmpty()) return page("Arrivals", sb.append("<p class=\"m\">Nothing waiting. Visits for a plant or bed Annabelle already knows go straight to it.</p>").toString());
 		sb.append("<p class=\"m\">Each visit below is waiting for you to say which plant or bed it is for.</p>").append(CODE_BOX);
@@ -312,8 +335,9 @@ public class FieldRecordPages {
 		StringBuilder sb = new StringBuilder("<nav><a href=\"/fieldrecords/\">Field Records</a>"
 				+ (area.isEmpty() ? "" : " &rsaquo; <a href=\"/fieldrecords/area/" + enc(area) + "/\">" + esc(area) + "</a>")
 				+ " &middot; <a href=\"record.json\">record.json</a></nav>"
-				+ titleBar(esc(r.optString("Plant")) + " <span class=\"m\">" + esc(r.optString("Record Type", "Plant")) + "</span>", null)
-				+ "<p class=\"m\">" + (area.isEmpty() ? "Not in an area" : "In " + esc(area)) + " &middot; record since " + esc(r.optString("Created")) + "</p>");
+				+ titleBar(esc(r.optString("Plant")) + " <span class=\"m\">" + esc(r.optString("Record Type", "Plant")) + "</span>", id + "/", r.optString("Plant"))
+				+ "<p class=\"m\">" + (area.isEmpty() ? "Not in an area" : "In " + esc(area)) + (r.optString("Size").isEmpty() ? "" : " &middot; " + esc(r.optString("Size")))
+				+ " &middot; record since " + esc(r.optString("Created")) + "</p>" + careBadges(r) + careDialog());
 		JSONArray visits = r.optJSONArray("Visits");
 		if (visits == null) visits = new JSONArray();
 		boolean any = false;
@@ -362,6 +386,20 @@ public class FieldRecordPages {
 			}
 			sb.append("</div>");
 		}
+		sb.append("<div class=\"card\"><h2>Care</h2>");
+		JSONArray care = r.optJSONArray("Care");
+		if (care == null || care.length() == 0) sb.append("<div class=\"m\">Nothing recorded yet - use Irrigate or Fertilize above.</div>");
+		for (int i = (care == null ? 0 : care.length()) - 1; i >= 0; i--) {
+			JSONObject c = care.getJSONObject(i);
+			sb.append("<div style=\"margin:6px 0\"><b>").append(esc(c.optString("Time"))).append("</b> ").append(careText(c))
+					.append(c.optString("Note").isEmpty() ? "" : "<div class=\"note m\">" + esc(c.optString("Note")) + "</div>")
+					.append(" <a href=\"#\" class=\"m\" onclick=\"return confirm('Delete this entry?') && frAct({Action:'deleteCare','Record Id':").append(jsString(id))
+					.append(",'Care Id':").append(jsString(c.optString("Care Id"))).append("},'frCareList')\">delete</a></div>");
+		}
+		sb.append("<div id=\"frCareList\" class=\"msg\"></div></div>");
+		sb.append("<div class=\"card\"><h2>Size</h2><div class=\"m\">So Claude can say how many litres - e.g. pot 50 L, 2 m canopy, bed 1.2 x 3 m.</div>")
+				.append("<form onsubmit=\"return frAct({Action:'setSize','Record Id':").append(jsString(id)).append(",Size:this.z.value},'frSize')\">")
+				.append("<input name=\"z\" maxlength=\"80\" value=\"").append(esc(r.optString("Size"))).append("\" placeholder=\"e.g. 2 m canopy\"><button>Save</button></form><div id=\"frSize\" class=\"msg\"></div></div>");
 		sb.append("<div class=\"card\"><h2>Move</h2>").append(CODE_BOX)
 				.append("<form onsubmit=\"return frAct({Action:'moveSubject','Record Id':").append(jsString(id)).append(",Area:this.a.value},'frMove')\">")
 				.append(areaSelect("a", area, FieldSubjects.areas(settings))).append("<button>Move</button></form><div id=\"frMove\" class=\"msg\"></div></div>");
@@ -423,21 +461,45 @@ public class FieldRecordPages {
 		return page("Request log", sb.toString());
 	}
 
-	// The title, and on the right the "Digital Stables (x)" and "Inputs" buttons (2026-12-03): x, when there is any, is how
-	// many items devices.digitalstables.com does not have yet. on: the button of the page this is ("digitalstables" | "inputs").
-	private static String titleBar(String titleHtml, String on) {
+	// The title, and on the right the "Digital Stables (x)" button (2026-12-03): x, when there is any, is how many items
+	// devices.digitalstables.com does not have yet. here / hereName: this page (under /fieldrecords/) and its name, so the
+	// Digital Stables page can lead back to it ("Orangerie > Digital Stables"). Inputs has its own pill on the Home page.
+	private static String titleBar(String titleHtml, String here, String hereName) {
 		JSONObject st = com.teleonome.framework.microcontroller.digitalstablespublisher.FieldRecordsSync.status();
 		int toGo = st.has("Error") ? 0 : Math.max(0, st.optInt("Items") - st.optInt("Up To Date"));
+		String href = "/fieldrecords/digitalstables/?from=" + enc(here) + "&t=" + enc(hereName);
 		return "<div class=\"tb\"><h1>" + titleHtml + "</h1><div class=\"tbb\">"
-				+ "<a href=\"/fieldrecords/digitalstables/\"" + ("digitalstables".equals(on) ? " class=\"on\"" : "") + " title=\"What devices.digitalstables.com has of these records\">Digital Stables"
-				+ (toGo > 0 ? " (" + toGo + ")" : "") + "</a>"
-				+ "<a href=\"/fieldrecords/inputs/\"" + ("inputs".equals(on) ? " class=\"on\"" : "") + ">Inputs</a></div></div>";
+				+ "<a href=\"" + esc(href) + "\" title=\"What devices.digitalstables.com has of these records\">Digital Stables" + (toGo > 0 ? " (" + toGo + ")" : "") + "</a>"
+				+ "</div></div>";
+	}
+
+	// The page the Digital Stables page came from: {path under /fieldrecords/, its name}, from ?from=..&t=.. (only paths
+	// of these pages; anything else leads back to Field Records).
+	private static String[] cameFrom(String query) {
+		String from = "", name = "Field Records";
+		for (String kv : (query == null ? "" : query).split("&")) {
+			int eq = kv.indexOf('=');
+			if (eq < 0) continue;
+			String v;
+			try {
+				v = java.net.URLDecoder.decode(kv.substring(eq + 1), "UTF-8");
+			} catch (Exception e) {
+				continue;
+			}
+			if (kv.startsWith("from=") && v.matches("[A-Za-z0-9 _.'/-]{0,200}") && !v.contains("..") && !v.startsWith("/")) from = v;
+			if (kv.startsWith("t=") && !v.trim().isEmpty() && v.length() <= 120) name = v.trim();
+		}
+		if (from.isEmpty()) name = "Field Records";
+		return new String[] { from, name };
 	}
 
 	// What devices.digitalstables.com has (FieldRecordsSync, 2026-12-02; its own page since 2026-12-03): everything, then
 	// area by area and the inputs, each with Send again.
-	private String digitalStablesPage() throws IOException {
-		StringBuilder sb = new StringBuilder("<nav><a href=\"/fieldrecords/\">Field Records</a></nav>").append(titleBar("Digital Stables", "digitalstables"));
+	private String digitalStablesPage(String query) throws IOException {
+		String[] back = cameFrom(query);
+		String q = query == null ? "" : "?" + query;
+		String backHref = "/fieldrecords/" + back[0].replace(" ", "%20");
+		StringBuilder sb = new StringBuilder("<div class=\"tb\"><h1><a href=\"" + esc(backHref) + "\">" + esc(back[1]) + "</a> &rsaquo; Digital Stables</h1></div>");
 		sb.append("<p class=\"m\">The farm's page on devices.digitalstables.com shows these records read-only. A few items go each time Annabelle "
 				+ "publishes to Digital Stables (photos are big, so fewer at a time); this page shows what has arrived there.</p>");
 		JSONObject all = com.teleonome.framework.microcontroller.digitalstablespublisher.FieldRecordsSync.status();
@@ -451,22 +513,22 @@ public class FieldRecordPages {
 		sb.append("<table><tr><th>What</th><th>There</th><th></th></tr>");
 		JSONArray areas = FieldSubjects.areas(settings);
 		for (int i = 0; i < areas.length(); i++) row(sb, areas.getJSONObject(i).optString("Name"),
-				com.teleonome.framework.microcontroller.digitalstablespublisher.FieldRecordsSync.status(areas.getJSONObject(i).optString("Name")), areas.getJSONObject(i).optString("Name"));
-		row(sb, "Not in an area", com.teleonome.framework.microcontroller.digitalstablespublisher.FieldRecordsSync.status(""), "");
-		row(sb, "Inputs", com.teleonome.framework.microcontroller.digitalstablespublisher.FieldRecordsSync.inputsStatus(), null);
+				com.teleonome.framework.microcontroller.digitalstablespublisher.FieldRecordsSync.status(areas.getJSONObject(i).optString("Name")), areas.getJSONObject(i).optString("Name"), q);
+		row(sb, "Not in an area", com.teleonome.framework.microcontroller.digitalstablespublisher.FieldRecordsSync.status(""), "", q);
+		row(sb, "Inputs", com.teleonome.framework.microcontroller.digitalstablespublisher.FieldRecordsSync.inputsStatus(), null, q);
 		sb.append("</table>");
-		sb.append("<form method=\"post\" action=\"/fieldrecords/digitalstables/\" onsubmit=\"return confirm('Send every record, photo and input again?')\">")
+		sb.append("<form method=\"post\" action=\"/fieldrecords/digitalstables/").append(esc(q)).append("\" onsubmit=\"return confirm('Send every record, photo and input again?')\">")
 				.append("<button class=\"sec\">Send everything again</button><span class=\"m\">only if the farm page is missing something</span></form>");
 		return page("Digital Stables", sb.toString());
 	}
 
 	// one row of the Digital Stables page; area: the area to send again ("" = the ones in no area), null = no button
-	private static void row(StringBuilder sb, String what, JSONObject st, String area) {
+	private static void row(StringBuilder sb, String what, JSONObject st, String area, String q) {
 		int items = st.optInt("Items"), there = st.optInt("Up To Date");
 		if (items == 0 && area != null) return;
 		sb.append("<tr><td>").append(esc(what)).append("</td><td>").append(there == items ? "&#10003; all " + items : there + " of " + items + " - " + toGo(st)).append("</td><td>");
 		if (area != null && !area.isEmpty()) {
-			sb.append("<form method=\"post\" action=\"/fieldrecords/digitalstables/").append(enc(area)).append("\" style=\"margin:0\"><button class=\"sec\">Send again</button></form>");
+			sb.append("<form method=\"post\" action=\"/fieldrecords/digitalstables/").append(enc(area)).append(esc(q)).append("\" style=\"margin:0\"><button class=\"sec\">Send again</button></form>");
 		}
 		sb.append("</td></tr>");
 	}
@@ -485,7 +547,7 @@ public class FieldRecordPages {
 	// ---------------------------------------------------------------- inputs (2026-12-03, FieldInputs)
 
 	private String inputsPage() throws IOException {
-		StringBuilder sb = new StringBuilder("<nav><a href=\"/fieldrecords/\">Field Records</a></nav>" + titleBar("Inputs", "inputs")
+		StringBuilder sb = new StringBuilder("<nav><a href=\"/fieldrecords/\">Field Records</a></nav>" + titleBar("Inputs", "inputs/", "Inputs")
 				+ "<p class=\"m\">What goes on the plants and beds - fertilizers, Epsom salt, compost - shared by all of them. Take a photo of the bag: "
 				+ "Claude reads the label, you check it and save it, and it can be chosen when fertilizing.</p>");
 		sb.append("<div class=\"card\"><h2>+ Add input</h2>").append(CODE_BOX)
@@ -524,7 +586,7 @@ public class FieldRecordPages {
 		String id = in.optString("Input Id"), state = in.optString("State"), name = in.optString("Name");
 		String idJs = jsString(id);
 		StringBuilder sb = new StringBuilder("<nav><a href=\"/fieldrecords/\">Field Records</a> &rsaquo; <a href=\"/fieldrecords/inputs/\">Inputs</a></nav>");
-		sb.append(titleBar(esc(name.isEmpty() ? "New input" : name) + " " + stateTag(state), "inputs"));
+		sb.append(titleBar(esc(name.isEmpty() ? "New input" : name) + " " + stateTag(state), "inputs/" + id + "/", name.isEmpty() ? "New input" : name));
 		if (!in.optString("Brand").isEmpty() || !in.optString("Kind").isEmpty()) {
 			sb.append("<p class=\"m\">").append(esc(in.optString("Brand"))).append(in.optString("Brand").isEmpty() ? "" : " &middot; ").append(esc(in.optString("Kind")))
 					.append(in.optString("NPK").isEmpty() ? "" : " &middot; NPK " + esc(in.optString("NPK"))).append("</p>");
@@ -553,6 +615,16 @@ public class FieldRecordPages {
 					.append(idf.optString("Confidence").isEmpty() ? "" : ", sure: " + esc(idf.optString("Confidence")))
 					.append(idf.optString("Cost USD").isEmpty() ? "" : ", about $" + esc(idf.optString("Cost USD"))).append(".")
 					.append(idf.optString("Unreadable").isEmpty() ? "" : " Could not read: " + esc(idf.optString("Unreadable"))).append("</p>");
+			JSONArray sources = idf.optJSONArray("Sources");
+			if (sources != null && sources.length() > 0) {
+				sb.append("<p class=\"m\">Looked up on the web").append(idf.optInt("Searches") > 0 ? " (" + idf.optInt("Searches") + (idf.optInt("Searches") == 1 ? " search)" : " searches)") : "").append(": ");
+				for (int k = 0; k < sources.length(); k++) {
+					String u = sources.optString(k);
+					if (!u.matches("https?://\\S+")) continue;
+					sb.append(k > 0 ? " &middot; " : "").append("<a href=\"").append(esc(u)).append("\" target=\"_blank\" rel=\"noopener\">").append(esc(u.replaceAll("^https?://(www\\.)?", "").replaceAll("/.*$", ""))).append("</a>");
+				}
+				sb.append("</p>");
+			}
 		}
 		// the fields, to check and save (named f_..., so they never shadow a form's own properties)
 		sb.append("<div class=\"card\"><h2>").append(FieldInputs.STATE_READY.equals(state) ? "Details" : "Check and save").append("</h2>").append(CODE_BOX)
@@ -687,7 +759,90 @@ public class FieldRecordPages {
 			if (!last.optString("Note").isEmpty()) sb.append("<div class=\"note\">").append(esc(last.optString("Note"))).append("</div>");
 			sb.append(thumbs(r.optString("Record Id"), last, 4));
 		}
+		sb.append(careBadges(r)).append(lastCare(r));
 		return sb.append("</div>").toString();
+	}
+
+	// ---------------------------------------------------------------- care (2026-12-03)
+
+	// Claude's last structured advice for this plant ({"Irrigate Litres", "Fertilize", "Why"} on the newest analysis
+	// that has one), or null - analyses before 2026-12-03 have none, and then the badges just say Irrigate / Fertilize.
+	public static JSONObject recommendation(JSONObject r) {
+		JSONArray visits = r.optJSONArray("Visits");
+		for (int i = (visits == null ? 0 : visits.length()) - 1; i >= 0; i--) {
+			JSONArray analyses = visits.getJSONObject(i).optJSONArray("Analyses");
+			for (int j = (analyses == null ? 0 : analyses.length()) - 1; j >= 0; j--) {
+				JSONObject rec = analyses.getJSONObject(j).optJSONObject("Recommendation");
+				if (rec != null) return rec;
+			}
+		}
+		return null;
+	}
+
+	private static String litres(double l) {
+		return l == Math.rint(l) ? String.valueOf((long) l) : String.valueOf(Math.round(l * 10) / 10.0);
+	}
+
+	// "Irrigate X L" (X from Claude) and "Fertilize" (green when Claude recommends it); each opens the popup.
+	private static String careBadges(JSONObject r) {
+		JSONObject rec = recommendation(r);
+		double l = rec == null ? Double.NaN : rec.optDouble("Irrigate Litres", Double.NaN);
+		boolean fert = rec != null && rec.optBoolean("Fertilize");
+		String id = jsString(r.optString("Record Id")), name = jsString(r.optString("Plant"));
+		String why = rec == null ? "" : rec.optString("Why");
+		return "<div class=\"cb\"><button class=\"cbad irr\" title=\"" + esc(why.isEmpty() ? "Record a watering" : why) + "\" onclick=\"return frCare('Irrigated'," + id + "," + name + ","
+				+ (Double.isNaN(l) ? "null" : litres(l)) + ")\">Irrigate" + (Double.isNaN(l) ? "" : " " + litres(l) + " L") + "</button>"
+				+ "<button class=\"cbad" + (fert ? " rec" : "") + "\" title=\"" + esc(fert ? "Claude recommends feeding" + (why.isEmpty() ? "" : ": " + why) : "Record a feed") + "\" onclick=\"return frCare('Fertilized'," + id + "," + name + ",null)\">Fertilize</button></div>";
+	}
+
+	private static String careText(JSONObject c) {
+		StringBuilder sb = new StringBuilder(esc(c.optString("Kind")));
+		if (c.has("Litres")) sb.append(" ").append(litres(c.optDouble("Litres"))).append(" L");
+		JSONArray in = c.optJSONArray("Inputs");
+		for (int i = 0; in != null && i < in.length(); i++) {
+			JSONObject x = in.getJSONObject(i);
+			sb.append(i == 0 ? " " : " + ").append(litres(x.optDouble("Amount"))).append(" ").append(esc(x.optString("Unit"))).append(" ")
+					.append("<a href=\"/fieldrecords/inputs/").append(enc(x.optString("Input Id"))).append("/\">").append(esc(x.optString("Name").isEmpty() ? x.optString("Input Id") : x.optString("Name"))).append("</a>");
+		}
+		return sb.toString();
+	}
+
+	private static String lastCare(JSONObject r) {
+		JSONArray care = r.optJSONArray("Care");
+		if (care == null || care.length() == 0) return "";
+		StringBuilder sb = new StringBuilder("<div class=\"m\">");
+		java.util.Set<String> kinds = new java.util.HashSet<String>();
+		for (int i = care.length() - 1; i >= 0 && kinds.size() < 2; i--) {
+			JSONObject c = care.getJSONObject(i);
+			if (!kinds.add(c.optString("Kind"))) continue;
+			sb.append(kinds.size() > 1 ? " &middot; " : "").append(careText(c)).append(", ").append(esc(c.optString("Time")));
+		}
+		return sb.append("</div>").toString();
+	}
+
+	// The popup the badges open, once per page: litres or fertilizer rows, when, a note, the code.
+	private String careDialog() throws IOException {
+		StringBuilder opts = new StringBuilder("<option value=\"\">Choose...</option>");
+		for (JSONObject in : FieldInputs.list(settings)) {
+			String st = in.optString("State");
+			if (st.equals("Identifying") || st.equals("Failed") || in.optString("Name").isEmpty()) continue;
+			String unit = in.optString("Unit");
+			if (!java.util.Arrays.asList(FieldSubjects.UNITS).contains(unit)) unit = "Liquid".equals(in.optString("Form")) ? "ml" : "g";
+			opts.append("<option value=\"").append(esc(in.optString("Input Id"))).append("\" data-unit=\"").append(unit).append("\">").append(esc(in.optString("Name")))
+					.append(in.optString("Brand").isEmpty() ? "" : " (" + esc(in.optString("Brand")) + ")").append("</option>");
+		}
+		StringBuilder units = new StringBuilder();
+		for (String u : FieldSubjects.UNITS) units.append("<option>").append(u).append("</option>");
+		return "<template id=\"frRowT\"><div class=\"row\"><select class=\"in\">" + opts + "</select><input class=\"amt\" type=\"number\" step=\"any\" min=\"0\" placeholder=\"amount\"><select class=\"un\">" + units + "</select></div></template>"
+				+ "<dialog id=\"frCareD\"><form onsubmit=\"return frCareSend(this)\" style=\"display:block\"><h2 id=\"frCareT\"></h2><div class=\"fi\">"
+				+ "<label class=\"irr\">Litres</label><input class=\"irr\" name=\"litres\" type=\"number\" step=\"any\" min=\"0\">"
+				+ "<label class=\"fer\">Fertilizer</label><div class=\"fer\"><div id=\"frRows\"></div><button type=\"button\" class=\"sec\" onclick=\"return frRow()\">+ Another</button> "
+				+ "<a href=\"/fieldrecords/inputs/\" class=\"m\">New fertilizer (photo of the bag)</a></div>"
+				+ "<label>When</label><input name=\"time\" type=\"datetime-local\">"
+				+ "<label>Note</label><textarea name=\"note\" rows=\"2\" maxlength=\"1000\"></textarea>"
+				+ "<label for=\"frCode2\">6-digit code</label><input id=\"frCode2\" inputmode=\"numeric\" maxlength=\"6\" autocomplete=\"one-time-code\"></div>"
+				+ "<div class=\"cb\"><button>Save</button><button type=\"button\" class=\"sec\" onclick=\"this.closest('dialog').close()\">Cancel</button></div>"
+				+ "<div id=\"frCareMsg\" class=\"msg\"></div></form></dialog>";
 	}
 
 	private static String areaSelect(String name, String selected, JSONArray areas) {

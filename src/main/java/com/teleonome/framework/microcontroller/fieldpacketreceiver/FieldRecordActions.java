@@ -34,7 +34,7 @@ import org.json.JSONObject;
 public class FieldRecordActions {
 
 	public static final String[] ACTIONS = { "createArea", "renameArea", "deleteArea", "fileArrival", "discardArrival", "moveSubject", "setAnalysis", "addCredit", "setBalance",
-			"addInput", "addInputPhoto", "identifyInput", "saveInput", "deleteInput" };
+			"addInput", "addInputPhoto", "identifyInput", "saveInput", "deleteInput", "addCare", "deleteCare", "setSize" };
 	// the photo an input action brought, in the inbox beside it (FieldPacketListener.handleInputPhoto)
 	public static final String PHOTO_PATTERN = "act-[0-9a-f-]{36}\\.jpg";
 	public static final String KEY_FILE = "anthropic.key";
@@ -128,6 +128,14 @@ public class FieldRecordActions {
 		case "deleteInput":
 			FieldInputs.delete(s, a.optString("Input Id"));
 			return a.optString("Input Id") + ": deleted (kept in inputs-deleted/)";
+		case "addCare":
+			return FieldSubjects.addCare(s, a.optString("Record Id"), a);
+		case "deleteCare":
+			FieldSubjects.deleteCare(s, a.optString("Record Id"), a.optString("Care Id"));
+			return a.optString("Record Id") + ": entry deleted";
+		case "setSize":
+			FieldSubjects.setSize(s, a.optString("Record Id"), a.optString("Size"));
+			return a.optString("Record Id") + (a.optString("Size").trim().isEmpty() ? ": no size" : ": size " + a.optString("Size").trim());
 		case "moveSubject":
 			FieldSubjects.setArea(s, a.optString("Record Id"), a.optString("Area", ""));
 			return a.optString("Record Id") + (a.optString("Area", "").isEmpty() ? " has no area now" : " moved to " + a.optString("Area"));

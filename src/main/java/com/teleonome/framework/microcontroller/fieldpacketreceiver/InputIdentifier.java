@@ -26,14 +26,20 @@ import com.anthropic.models.beta.messages.BetaContentBlockParam;
 import com.anthropic.models.beta.messages.BetaImageBlockParam;
 import com.anthropic.models.beta.messages.BetaMessage;
 import com.anthropic.models.beta.messages.BetaOutputConfig;
+import com.anthropic.models.beta.messages.BetaStopReason;
 import com.anthropic.models.beta.messages.BetaThinkingConfigAdaptive;
+import com.anthropic.models.beta.messages.BetaWebFetchTool20260209;
+import com.anthropic.models.beta.messages.BetaWebSearchTool20260209;
 import com.anthropic.models.beta.messages.MessageCreateParams;
 
 /**
  * Reads the label of an input's bag or bottle (2026-12-03): for each input whose State is "Identifying"
  * (FieldInputs), sends its photos to Claude and asks what product it is - name, brand, kind, form, NPK and the other
  * nutrients, the label's rates and a technical description - then puts what it read in the input, "To Check", for
- * the farmer to correct and save.
+ * the farmer to correct and save. Since 2026-12-03 Claude also searches the web (the server-side web search and web
+ * fetch tools) for the product's own pages - the maker's specification sheet, the full analysis, the rates for citrus
+ * - since a photo rarely shows all of the label; the pages it used are kept as "Sources". At most MAX_SEARCHES
+ * searches ($10 per 1,000, counted in the cost) and MAX_FETCHES pages per input.
  *
  * Like FieldRecordAnalyzer: started after each Ingest Field Packets (FieldPacketReceiverWriter), on a thread of its
  * own, with the same settings (FieldPackets/analysis.properties: provider, model, apiKeyFile; "identifyEffort",
@@ -46,15 +52,23 @@ public class InputIdentifier {
 	private static final int MAX_SIDE = 1568;                  // Claude reads images up to this size anyway
 	private static final int MAX_IMAGE_BYTES = 3_500_000;      // under the API's 5 MB once in base64
 	private static Thread worker = null;
+	private static final int MAX_SEARCHES = 5, MAX_FETCHES = 4;
+	private static final int MAX_CONTINUATIONS = 3;           // pause_turn: the server's tool loop stopped, carry on
+	private static final java.math.BigDecimal USD_PER_SEARCH = new java.math.BigDecimal("0.01");
 
 	private static final String SYSTEM_PROMPT = String.join("\n",
 			"You identify garden and farm inputs - fertilizers, soil amendments, sprays - from photos of their bag, box or",
-			"bottle, for a farmer in Victoria, Australia, who grows citrus and vegetables. Read the label carefully: the",
-			"product name, the brand, the guaranteed analysis and the directions. Where the label cannot be read, say so",
-			"rather than guess; where you know the product well, you may add what is commonly known about it, and say that",
-			"it comes from what you know rather than from the label.",
+			"bottle, for a farmer in Victoria, Australia, who grows citrus and vegetables.",
 			"",
-			"Answer with one JSON object only, no other text, with these keys (strings, \"\" when unknown):",
+			"First read the label in the photos: the product name, the brand, the guaranteed analysis and the directions.",
+			"Then search the web for that product, using the name and brand you read: find the maker's own product page or",
+			"specification sheet (the Australian version of the product when there are several), and fetch it when the",
+			"search result alone is not enough. Use it for what the photos do not show - the full guaranteed analysis, the",
+			"rates for citrus and fruit trees, how often, and what the product is. Prefer the maker's pages and the label",
+			"over shops and forums. When the web and the label disagree, the label in the photos is the product the farmer",
+			"has: say so in unreadable. If you cannot find the product, say so and use the label alone.",
+			"",
+			"When you are done, answer with one JSON object, after any searching, with these keys (strings, \"\" when unknown):",
 			"  name         the product name as on the label",
 			"  brand        the maker or brand",
 			"  kind         one of: Fertilizer, Soil amendment, Pest or disease control, Other",
@@ -66,7 +80,8 @@ public class InputIdentifier {
 			"  description  a technical description for the farmer, 80-160 words: what it is, what it supplies, how fast it",
 			"               acts, what it is used for, and cautions (e.g. burning roots, pH effect, not with other products)",
 			"  confidence   high, medium or low: how sure you are of the product",
-			"  unreadable   what you could not read on the label, \"\" when everything was clear");
+			"  unreadable   what you could not read on the label or find on the web, and any disagreement between them",
+			"  sources      the web pages you used, as a list of URLs (the maker's first)");
 
 	public static synchronized void startIfIdle(final FieldPacketSettings settings) {
 		if (worker != null && worker.isAlive()) return;
@@ -158,39 +173,76 @@ public class InputIdentifier {
 			sent++;
 		}
 		if (sent == 0) throw new FieldPacketException("no photo to read");
-		String text = sent + (sent == 1 ? " photo" : " photos") + " of the product are attached above. What is it?";
+		String text = sent + (sent == 1 ? " photo" : " photos") + " of the product are attached above. What is it? Read the label, then look it up.";
 		content.add(BetaContentBlockParam.ofText(text));
 		log.put("Prompt", text);
 		log.put("Photos Sent", sent);
 
-		MessageCreateParams params = MessageCreateParams.builder()
-				.model(model)
-				.maxTokens(8000L)
-				.system(SYSTEM_PROMPT)
-				.thinking(BetaThinkingConfigAdaptive.builder().build())
-				.outputConfig(BetaOutputConfig.builder().effort(FieldRecordAnalyzer.effort(p.getProperty("identifyEffort", "medium"))).build())
-				.addBeta("server-side-fallback-2026-07-01")
-				.putAdditionalBodyProperty("fallbacks", JsonValue.from("default"))
-				.addUserMessageOfContentBlockParams(content)
-				.build();
-		BetaMessage response = client.beta().messages().create(params);
+		// the photos and the question, then Claude reads, searches and fetches (all server side); a pause_turn means the
+		// server's tool loop stopped early - the same request with Claude's turn so far appended carries on
+		List<BetaMessage> turns = new ArrayList<BetaMessage>();
+		BetaMessage response;
+		long in = 0, out = 0, cacheRead = 0, cacheWrite = 0, searches = 0, fetches = 0;
+		java.math.BigDecimal cost = java.math.BigDecimal.ZERO;
+		do {
+			MessageCreateParams.Builder b = MessageCreateParams.builder()
+					.model(model)
+					.maxTokens(16000L)
+					.system(SYSTEM_PROMPT)
+					.thinking(BetaThinkingConfigAdaptive.builder().build())
+					.outputConfig(BetaOutputConfig.builder().effort(FieldRecordAnalyzer.effort(p.getProperty("identifyEffort", "medium"))).build())
+					.addTool(BetaWebSearchTool20260209.builder().maxUses((long) MAX_SEARCHES).build())
+					.addTool(BetaWebFetchTool20260209.builder().maxUses((long) MAX_FETCHES).build())
+					.addBeta("server-side-fallback-2026-07-01")
+					.putAdditionalBodyProperty("fallbacks", JsonValue.from("default"))
+					.addUserMessageOfContentBlockParams(content);
+			for (BetaMessage t : turns) b.addMessage(t);
+			response = client.beta().messages().create(b.build());
+			turns.add(response);
+			long ti = response.usage().inputTokens(), to = response.usage().outputTokens();
+			long tr = response.usage().cacheReadInputTokens().orElse(0L), tw = response.usage().cacheCreationInputTokens().orElse(0L);
+			in += ti;
+			out += to;
+			cacheRead += tr;
+			cacheWrite += tw;
+			cost = cost.add(AnalysisSpend.cost(response.model().toString(), model, ti, to, tr, tw));
+			if (response.usage().serverToolUse().isPresent()) {
+				searches += response.usage().serverToolUse().get().webSearchRequests();
+				fetches += response.usage().serverToolUse().get().webFetchRequests();
+			}
+		} while (response.stopReason().isPresent() && response.stopReason().get().equals(BetaStopReason.PAUSE_TURN) && turns.size() <= MAX_CONTINUATIONS);
+		cost = cost.add(USD_PER_SEARCH.multiply(java.math.BigDecimal.valueOf(searches)));
+		log.put("Searches", searches);
+		log.put("Pages Fetched", fetches);
+
+		// the answer is the text after Claude's last search or fetch
 		StringBuilder answer = new StringBuilder();
-		response.content().forEach(block -> block.text().ifPresent(t -> answer.append(t.text())));
+		response.content().forEach(block -> {
+			if (block.isText()) answer.append(block.text().get().text());
+			else if (!block.isThinking() && !block.isRedactedThinking()) answer.setLength(0);
+		});
 
 		JSONObject identification = new JSONObject();
 		identification.put("Created", new SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z").format(new Date()));
 		identification.put("Model", response.model().toString());
 		identification.put("Stop Reason", response.stopReason().map(Object::toString).orElse(""));
 		identification.put("Photos Sent", sent);
+		identification.put("Searches", searches);
 		identification.put("Text", answer.toString().trim());
-		long in = response.usage().inputTokens(), out = response.usage().outputTokens();
-		long cacheRead = response.usage().cacheReadInputTokens().orElse(0L), cacheWrite = response.usage().cacheCreationInputTokens().orElse(0L);
-		identification.put("Usage", new JSONObject().put("Input Tokens", in).put("Output Tokens", out).put("Cache Read Tokens", cacheRead).put("Cache Write Tokens", cacheWrite));
-		identification.put("Cost USD", AnalysisSpend.cost(response.model().toString(), model, in, out, cacheRead, cacheWrite).toPlainString());
+		identification.put("Usage", new JSONObject().put("Input Tokens", in).put("Output Tokens", out).put("Cache Read Tokens", cacheRead).put("Cache Write Tokens", cacheWrite)
+				.put("Web Searches", searches).put("Web Fetches", fetches));
+		identification.put("Cost USD", cost.toPlainString());
 
 		JSONObject j = parse(answer.toString());
 		identification.put("Confidence", j.optString("confidence"));
 		identification.put("Unreadable", j.optString("unreadable"));
+		JSONArray sources = new JSONArray();
+		JSONArray given = j.optJSONArray("sources");
+		for (int k = 0; given != null && k < given.length() && k < 8; k++) {
+			String url = given.optString(k).trim();
+			if (url.matches("https?://\\S{4,500}")) sources.put(url);
+		}
+		identification.put("Sources", sources);
 		JSONObject fields = new JSONObject();
 		fields.put("Name", j.optString("name"));
 		fields.put("Brand", j.optString("brand"));

@@ -192,6 +192,94 @@ public class FieldSubjects {
 		}
 	}
 
+	// ---------------------------------------------------------------- care (2026-12-03)
+	// What was done to a plant or bed, kept in its record beside the visits, newest last:
+	//   "Care": [{"Care Id": "care-<8 hex>", "Kind": "Irrigated" | "Fertilized", "Time": "yyyy-MM-dd HH:mm",
+	//             "Litres": 20 (Irrigated), "Inputs": [{"Input Id", "Name", "Amount", "Unit"}] (Fertilized), "Note", "Created"}]
+	//   "Size": "pot 50 L", "2 m canopy" - optional, so Claude can say how many litres.
+	public static final String[] CARE_KINDS = { "Irrigated", "Fertilized" };
+	public static final String[] UNITS = { "g", "kg", "ml", "L" };
+	public static final String CARE_ID_PATTERN = "care-[0-9a-f]{8}";
+
+	public static String addCare(FieldPacketSettings s, String recordId, JSONObject a) throws IOException, FieldPacketException {
+		String kind = a.optString("Kind");
+		if (!Arrays.asList(CARE_KINDS).contains(kind)) throw new FieldPacketException("care is Irrigated or Fertilized, not " + kind);
+		JSONObject c = new JSONObject();
+		c.put("Care Id", "care-" + String.format("%08x", new java.security.SecureRandom().nextInt()));
+		c.put("Kind", kind);
+		String time = a.optString("Time").trim().replace('T', ' ');
+		if (!time.matches("20\\d\\d-\\d\\d-\\d\\d \\d\\d:\\d\\d")) time = new SimpleDateFormat("yyyy-MM-dd HH:mm").format(new Date());
+		c.put("Time", time);
+		if (kind.equals("Irrigated")) {
+			double litres = a.optDouble("Litres", Double.NaN);
+			if (Double.isNaN(litres) || litres <= 0 || litres > 100000) throw new FieldPacketException("how many litres?");
+			c.put("Litres", litres);
+		} else {
+			JSONArray given = a.optJSONArray("Inputs"), inputs = new JSONArray();
+			for (int i = 0; given != null && i < given.length() && i < 12; i++) {
+				JSONObject g = given.optJSONObject(i);
+				if (g == null) continue;
+				String inputId = g.optString("Input Id");
+				if (!inputId.matches(FieldInputs.ID_PATTERN)) throw new FieldPacketException("no input " + inputId);
+				JSONObject input = FieldInputs.read(s, inputId);
+				if (input == null) throw new FieldPacketException("no input " + inputId);
+				double amount = g.optDouble("Amount", Double.NaN);
+				if (Double.isNaN(amount) || amount <= 0 || amount > 1000000) throw new FieldPacketException("how much " + (input.optString("Name").isEmpty() ? inputId : input.optString("Name")) + "?");
+				String unit = g.optString("Unit");
+				if (!Arrays.asList(UNITS).contains(unit)) throw new FieldPacketException("the unit is g, kg, ml or L");
+				String inputName = input.optString("Name").trim();
+				inputs.put(new JSONObject().put("Input Id", inputId).put("Name", inputName.isEmpty() ? inputId : inputName).put("Amount", amount).put("Unit", unit));
+			}
+			if (inputs.length() == 0) throw new FieldPacketException("which fertilizer?");
+			c.put("Inputs", inputs);
+		}
+		String note = a.optString("Note").trim();
+		c.put("Note", note.length() > 1000 ? note.substring(0, 1000) : note);
+		c.put("Created", now());
+		synchronized (FieldPacketStore.RECORD_LOCK) {
+			File f = recordFile(s, recordId);
+			if (f == null) throw new FieldPacketException("no plant or bed " + recordId);
+			JSONObject r = readJson(f);
+			JSONArray care = r.optJSONArray("Care");
+			if (care == null) r.put("Care", care = new JSONArray());
+			care.put(c);
+			r.put("Last Updated", now());
+			FieldPacketStore.writeJson(f, r);
+			return r.optString("Plant") + ": " + kind.toLowerCase() + " " + time;
+		}
+	}
+
+	public static void deleteCare(FieldPacketSettings s, String recordId, String careId) throws IOException, FieldPacketException {
+		synchronized (FieldPacketStore.RECORD_LOCK) {
+			File f = recordFile(s, recordId);
+			if (f == null) throw new FieldPacketException("no plant or bed " + recordId);
+			JSONObject r = readJson(f);
+			JSONArray care = r.optJSONArray("Care"), kept = new JSONArray();
+			boolean found = false;
+			for (int i = 0; care != null && i < care.length(); i++) {
+				if (careId.equals(care.getJSONObject(i).optString("Care Id"))) found = true;
+				else kept.put(care.get(i));
+			}
+			if (!found) throw new FieldPacketException("no such entry");
+			r.put("Care", kept);
+			r.put("Last Updated", now());
+			FieldPacketStore.writeJson(f, r);
+		}
+	}
+
+	public static void setSize(FieldPacketSettings s, String recordId, String size) throws IOException, FieldPacketException {
+		size = size == null ? "" : size.trim();
+		if (size.length() > 80) throw new FieldPacketException("the size is at most 80 characters");
+		synchronized (FieldPacketStore.RECORD_LOCK) {
+			File f = recordFile(s, recordId);
+			if (f == null) throw new FieldPacketException("no plant or bed " + recordId);
+			JSONObject r = readJson(f);
+			r.put("Size", size);
+			r.put("Last Updated", now());
+			FieldPacketStore.writeJson(f, r);
+		}
+	}
+
 	// ---------------------------------------------------------------- arrivals
 
 	public static List<JSONObject> arrivals(FieldPacketSettings s) throws IOException {
