@@ -63,21 +63,62 @@ public class FieldRecordPages {
 			+ ".cbad.irr{background:#1971c2}.cbad.rec{background:var(--link)}"
 			+ "dialog{border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);width:min(520px,92vw);box-sizing:border-box;overflow-x:hidden}div.fer{min-width:0}@media(max-width:560px){dialog .fi{grid-template-columns:minmax(0,1fr);gap:2px}dialog .fi label{padding-top:6px}}dialog::backdrop{background:rgba(0,0,0,.4)}"
 			+ ".row{display:flex;gap:6px;margin-bottom:6px}.fi .row .in{flex:1 1 auto;width:auto;min-width:0}.fi .row .amt,.fi .row .un{flex:0 0 72px;width:72px}"
+			+ "#frQ{position:fixed;right:10px;bottom:10px;max-width:min(440px,92vw);max-height:45vh;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:13px;box-shadow:0 2px 12px rgba(0,0,0,.25);z-index:50}"
+			+ "#frQ .it{margin:4px 0}#frQ button{font-size:12px;padding:3px 8px}#frQ .bad{color:#dc3545}.queued{opacity:.45;pointer-events:none}"
 			+ "</style>";
 
-	// Every form here: fields + a code -> POST /fieldaction, then wait for the Async Cycle and reload.
+	// Every form here: fields + a code -> POST /fieldaction. Since 2026-12-04 nothing waits for the Async Cycle: the action
+	// joins a queue kept in localStorage (frQ), shown on every page in a small panel that asks Annabelle what became of each
+	// (GET /fieldaction/<id>) and offers a refresh when some are done - so many changes can be sent one after another.
+	// An area just queued shows at once in every area list ("being made"); actions are carried out in the order sent.
+	// A code typed more than 12 minutes ago is not used again (the ESP32 takes codes up to 15 min old).
 	private static final String SCRIPT = "<script>"
 			+ "function frCode(){var c=document.getElementById('frCode'),d=document.getElementById('frCode2');var v=(d&&d.value.trim())||(c?c.value.trim():'');if(!/^\\d{6}$/.test(v)){alert('Type the 6-digit code first (at the top of the page).');return null;}"
-			+ "try{sessionStorage.setItem('frCode',v)}catch(e){}return v;}"
-			+ "function frAct(action,msgId,go){var code=frCode();if(!code)return false;var m=document.getElementById(msgId);if(m)m.textContent='Sending...';"
+			+ "var old='',at=0;try{old=sessionStorage.getItem('frCode')||'';at=+(sessionStorage.getItem('frCodeAt')||0)}catch(e){}"
+			+ "if(v===old&&at&&Date.now()-at>720000){alert('That code was typed more than 12 minutes ago - Annabelle would refuse it. Type the code showing now.');[c,d].forEach(function(e){if(e)e.value=''});try{sessionStorage.removeItem('frCode')}catch(e){}return null;}"
+			+ "try{if(v!==old||!at){sessionStorage.setItem('frCode',v);sessionStorage.setItem('frCodeAt',String(Date.now()))}}catch(e){}return v;}"
+			+ "function frLabel(a){var n=a.Name||'';switch(a.Action){case 'createArea':return 'Make area '+n;case 'renameArea':return 'Rename area '+n+' to '+(a['New Name']||'');case 'deleteArea':return 'Delete area '+n;"
+			+ "case 'fileArrival':return n?'File '+n+' as new'+(a.Area?' in '+a.Area:''):'File a visit';case 'fileArrivals':return 'File '+(a.Arrivals||[]).length+' visits as new'+(a.Area?' in '+a.Area:'');"
+			+ "case 'discardArrival':return 'Discard a visit';case 'addCare':var t=document.getElementById('frCareT');return t?t.textContent:a.Kind;case 'setAnalysis':return 'Analysis settings';"
+			+ "case 'moveSubject':return 'Move to '+(a.Area||'no area');case 'setSize':return 'Size '+(a.Size||'');default:return a.Action;}}"
+			+ "function frQ(){try{return JSON.parse(localStorage.getItem('frQueue')||'[]')}catch(e){return []}}"
+			+ "function frQSave(q){try{localStorage.setItem('frQueue',JSON.stringify(q))}catch(e){}}"
+			+ "function frQAdd(id,label,go,area){var q=frQ();q.push({id:id,label:label,go:go||'',area:area||'',at:Date.now(),state:'Inbox'});frQSave(q);frQDraw();frQPoll();}"
+			+ "var frPolling=false;"
+			+ "function frQPoll(){if(frPolling)return;frPolling=true;setTimeout(frQTick,4000);}"
+			+ "function frQTick(){frPolling=false;var open=frQ().filter(function(x){return x.state==='Inbox'});if(!open.length)return;"
+			+ "Promise.all(open.map(function(x){return fetch('/fieldaction/'+x.id).then(function(r){return r.json()}).then(function(s){x.state=s.State||'Inbox';x.result=s.Result||'';x.reason=s.Reason||'';}).catch(function(){})}))"
+			+ ".then(function(){var cur=frQ();cur.forEach(function(c){open.forEach(function(o){if(o.id===c.id&&c.state==='Inbox'){c.state=o.state;c.result=o.result;c.reason=o.reason;if(o.state!=='Inbox')c.doneAt=Date.now();}})});"
+			+ "frQSave(cur);frQDraw();if(cur.some(function(x){return x.state==='Inbox'}))frQPoll();});}"
+			+ "function frQDismiss(id){frQSave(frQ().filter(function(x){return x.id!==id}));frQDraw();return false;}"
+			+ "function frQRefresh(){frQSave(frQ().filter(function(x){return x.state!=='Done'}));location.reload();return false;}"
+			+ "function frQHide(){try{sessionStorage.setItem('frQHide',sessionStorage.getItem('frQHide')?'':'1')}catch(e){}frQDraw();return false;}"
+			+ "function frEsc(s){return String(s).replace(/[&<>\"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;'}[c]})}"
+			+ "function frQDraw(){var q=frQ(),p=document.getElementById('frQ');if(!document.body)return;if(!p){p=document.createElement('div');p.id='frQ';document.body.appendChild(p);}"
+			+ "if(!q.length){p.style.display='none';frAreas();return;}p.style.display='';var hide=false;try{hide=!!sessionStorage.getItem('frQHide')}catch(e){}"
+			+ "var w=q.filter(function(x){return x.state==='Inbox'}).length,d=q.filter(function(x){return x.state==='Done'}).length;"
+			+ "var h='<div><b>'+(w?w+' waiting for the Async Cycle':'All done')+'</b>'+(d?' <button onclick=\"return frQRefresh()\">Refresh to see '+d+'</button>':'')+' <a href=\"#\" onclick=\"return frQHide()\">'+(hide?'show':'hide')+'</a></div>';"
+			+ "if(!hide)q.forEach(function(x){var u=x.go==='input'&&x.state==='Done'?frInputPage(x.result):null;"
+			+ "h+='<div class=\"it\">'+(x.state==='Inbox'?'&#8987; ':x.state==='Done'?'&#10003; ':'&#10007; ')+frEsc(x.label)"
+			+ "+(x.state==='Done'&&x.result?' <span class=\"m\">'+frEsc(x.result)+'</span>':'')+(x.state==='Rejected'?' <span class=\"bad\">not done: '+frEsc(x.reason||'refused')+'</span>':'')"
+			+ "+(x.state==='Unknown'?' <span class=\"bad\">Annabelle lost it - send it again</span>':'')+(u?' <a href=\"'+u+'\">open</a>':'')"
+			+ "+(x.state!=='Inbox'?' <a href=\"#\" class=\"m\" onclick=\"return frQDismiss(\\''+x.id+'\\')\">&times;</a>':'')+'</div>';});"
+			+ "p.innerHTML=h;frAreas();}"
+			+ "function frAreas(){var pend=frQ().filter(function(x){return x.area&&(x.state==='Inbox'||x.state==='Done')});"
+			+ "document.querySelectorAll('select.frArea').forEach(function(s){[].slice.call(s.options).forEach(function(o){if(o.dataset.pending&&!pend.some(function(x){return x.area===o.value}))o.remove()});"
+			+ "pend.forEach(function(x){var o=[].filter.call(s.options,function(o){return o.value===x.area})[0];if(o&&!o.dataset.pending)return;"
+			+ "if(!o){o=document.createElement('option');o.value=x.area;o.dataset.pending='1';var nw=s.querySelector('option[value=__new]');s.insertBefore(o,nw||null);}o.textContent=x.area+(x.state==='Inbox'?' (being made)':' (made)');})});}"
+			+ "function frAct(action,msgId,go){var code=frCode();if(!code)return false;var m=document.getElementById(msgId);var ev=window.event,f=ev&&ev.target&&ev.target.tagName==='FORM'?ev.target:null;"
+			+ "var btns=f?f.querySelectorAll('button'):[];[].forEach.call(btns,function(b){b.disabled=true});if(m)m.textContent='Sending...';"
 			+ "fetch('/fieldaction',{method:'POST',headers:{'X-Totp-Code':code,'Content-Type':'application/json'},body:JSON.stringify(action)})"
-			+ ".then(function(r){return r.json()}).then(function(j){if(j.Status!=='Received'){if(m)m.textContent='Not sent: '+(j.Reason||j.Status);return;}"
-			+ "if(m)m.textContent='Waiting for the next Async Cycle (Annabelle checks the code, then does it)...';frWait(j['Action Id'],m,0,go);})"
-			+ ".catch(function(){if(m)m.textContent='Could not reach the receiver.'});return false;}"
-			+ "function frWait(id,m,n,go){setTimeout(function(){fetch('/fieldaction/'+id).then(function(r){return r.json()}).then(function(s){"
-			+ "if(s.State==='Done'){if(m)m.textContent=s.Result+' - reloading';var u=go?go(s.Result||''):null;setTimeout(function(){if(u)location.href=u;else location.reload()},800);}"
-			+ "else if(s.State==='Rejected'){if(m)m.textContent='Not done: '+(s.Reason||'refused');}"
-			+ "else if(n<120){frWait(id,m,n+1,go);}else if(m){m.textContent='Still waiting - is the Hypothalamus running?';}})},5000);}"
+			+ ".then(function(r){return r.json()}).then(function(j){[].forEach.call(btns,function(b){b.disabled=false});if(j.Status!=='Received'){if(m)m.textContent='Not sent: '+(j.Reason||j.Status);return;}"
+			+ "var area=action.Action==='createArea'?action.Name.trim():(action.Action==='fileArrivals'&&action['Create Area']?action.Area:'');"
+			+ "frQAdd(j['Action Id'],frLabel(action),go===frInputPage?'input':'',area);"
+			+ "if(m)m.textContent='Queued - Annabelle does it at the next Async Cycle. You can carry on.';"
+			+ "var ids=action['Arrival Id']?[action['Arrival Id']]:(action.Arrivals||[]).map(function(x){return x['Arrival Id']});"
+			+ "ids.forEach(function(i){var c=document.querySelector('[data-arrival=\"'+i+'\"]');if(c){c.classList.add('queued');var t=c.querySelector('.frTick');if(t)t.checked=false;}});if(window.frTickCount)frTickCount();"
+			+ "if(f&&action.Action==='createArea')f.reset();var dl=f&&f.closest('dialog');if(dl)setTimeout(function(){dl.close()},700);})"
+			+ ".catch(function(){[].forEach.call(btns,function(b){b.disabled=false});if(m)m.textContent='Could not reach the receiver.'});return false;}"
 			+ "function frInputPage(r){var x=/^(in-[0-9a-f]{8})/.exec(r);return x?'/fieldrecords/inputs/'+x[1]+'/':null;}"
 			+ "function frPhoto(inputId,fileId,msgId){var code=frCode();if(!code)return false;var f=document.getElementById(fileId).files[0];var m=document.getElementById(msgId);"
 			+ "if(!f){alert('Take or choose a photo first.');return false;}if(m)m.textContent='Getting the photo ready...';"
@@ -85,10 +126,10 @@ public class FieldRecordPages {
 			+ "c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(img.src);"
 			+ "c.toBlob(function(b){if(m)m.textContent='Sending...';fetch('/fieldinputphoto'+(inputId?'?input='+inputId:''),{method:'POST',headers:{'X-Totp-Code':code,'Content-Type':'image/jpeg'},body:b})"
 			+ ".then(function(r){return r.json()}).then(function(j){if(j.Status!=='Received'){if(m)m.textContent='Not sent: '+(j.Reason||j.Status);return;}"
-			+ "if(m)m.textContent='Waiting for the next Async Cycle (Annabelle checks the code, then Claude reads the label)...';frWait(j['Action Id'],m,0,frInputPage);})"
+			+ "frQAdd(j['Action Id'],inputId?'Another photo of an input':'A new input from its photo','input');if(m)m.textContent='Queued - Annabelle checks the code, then Claude reads the label. You can carry on.';})"
 			+ ".catch(function(){if(m)m.textContent='Could not reach the receiver.'});},'image/jpeg',0.85);};"
 			+ "img.onerror=function(){if(m)m.textContent='That photo cannot be read here - try a JPEG.';};img.src=URL.createObjectURL(f);return false;}"
-			+ "document.addEventListener('DOMContentLoaded',function(){try{var v=sessionStorage.getItem('frCode');['frCode','frCode2'].forEach(function(i){var c=document.getElementById(i);if(c&&v)c.value=v})}catch(e){}});"
+			+ "document.addEventListener('DOMContentLoaded',function(){try{var v=sessionStorage.getItem('frCode');['frCode','frCode2'].forEach(function(i){var c=document.getElementById(i);if(c&&v)c.value=v})}catch(e){}frQDraw();frQPoll();});"
 			// the Irrigate / Fertilize popup (careDialog)
 			+ "function frPad(n){return(n<10?'0':'')+n}"
 			+ "function frCare(kind,id,name,litres){var d=document.getElementById('frCareD');if(!d)return;var f=d.querySelector('form');f.dataset.kind=kind;f.dataset.id=id;"
@@ -287,13 +328,37 @@ public class FieldRecordPages {
 		if (arrivals.isEmpty()) return page("Arrivals", sb.append("<p class=\"m\">Nothing waiting. Visits for a plant or bed Annabelle already knows go straight to it.</p>").toString());
 		sb.append("<p class=\"m\">Each visit below is waiting for you to say which plant or bed it is for.</p>").append(CODE_BOX);
 		JSONArray areas = FieldSubjects.areas(settings);
+		// "File several as new" (2026-12-04): tick visits, choose one area (or type a new one), one action for all
+		StringBuilder areaOpts = new StringBuilder("<option value=\"\">No area</option>");
+		for (int i = 0; i < areas.length(); i++) {
+			String a = areas.getJSONObject(i).optString("Name");
+			areaOpts.append("<option value=\"").append(esc(a)).append("\">").append(esc(a)).append("</option>");
+		}
+		sb.append("<div class=\"card\"><h2>File several as new</h2><div class=\"m\">Tick the visits below. Each becomes a new plant or bed with the name"
+				+ " in its own box below - fix a name there first.</div>")
+				.append("<form onsubmit=\"return frFileAll(this)\"><select name=\"t\"><option>Plant</option><option>Bed</option></select>")
+				.append("<select class=\"frArea\" name=\"a\" onchange=\"this.form.na.style.display=this.value==='__new'?'':'none'\">").append(areaOpts)
+				.append("<option value=\"__new\">New area...</option></select>")
+				.append("<input name=\"na\" placeholder=\"New area name\" maxlength=\"40\" style=\"display:none\">")
+				.append("<button>File ticked as new (<span id=\"frTickN\">0</span>)</button>")
+				.append("<a href=\"#\" onclick=\"document.querySelectorAll('.card:not(.queued) .frTick').forEach(function(t){t.checked=true});frTickCount();return false\">tick all</a></form>")
+				.append("<div id=\"frAll\" class=\"msg\"></div></div>")
+				.append("<script>function frTickCount(){var n=document.getElementById('frTickN');if(n)n.textContent=document.querySelectorAll('.frTick:checked').length;}"
+						+ "document.addEventListener('change',function(e){if(e.target.classList.contains('frTick'))frTickCount();});"
+						+ "function frFileAll(f){var list=[],bad=null;document.querySelectorAll('.frTick:checked').forEach(function(t){var c=t.closest('[data-arrival]');"
+						+ "var n=c.querySelector('input[name=n]').value.trim();if(!n)bad='A ticked visit has no name.';list.push({'Arrival Id':c.dataset.arrival,Name:n});});"
+						+ "if(bad){alert(bad);return false;}if(!list.length){alert('Tick the visits to file first.');return false;}"
+						+ "var o=f.a.options[f.a.selectedIndex],isNew=f.a.value==='__new',area=isNew?f.na.value.trim():f.a.value;"
+						+ "if(isNew&&!area){alert('Type the new area name.');return false;}"
+						+ "return frAct({Action:'fileArrivals',Arrivals:list,Type:f.t.value,Area:area,'Create Area':isNew},'frAll');}</script>");
 		List<JSONObject> subjects = FieldSubjects.subjects(settings);
 		for (JSONObject arr : arrivals) {
 			String id = arr.optString("Arrival Id");
 			JSONObject v = arr.optJSONObject("Visit"), sug = arr.optJSONObject("Suggested");
 			if (v == null) continue;
 			if (sug == null) sug = new JSONObject();
-			sb.append("<div class=\"card\"><h2>").append(esc(sug.optString("Name", "(no name)"))).append(" <span class=\"m\">").append(esc(sug.optString("Type"))).append("</span></h2>")
+			sb.append("<div class=\"card\" data-arrival=\"").append(esc(id)).append("\"><label class=\"m\" style=\"float:right\"><input type=\"checkbox\" class=\"frTick\"> tick</label><h2>")
+					.append(esc(sug.optString("Name", "(no name)"))).append(" <span class=\"m\">").append(esc(sug.optString("Type"))).append("</span></h2>")
 					.append("<div class=\"m\">").append(esc(shortTime(v.optString("Visit Time")))).append(" from ").append(esc(v.optString("Sender")))
 					.append(sug.optString("Area").isEmpty() ? "" : ", suggested area " + esc(sug.optString("Area"))).append("</div>");
 			if (!v.optString("Note").isEmpty()) sb.append("<p class=\"note\">").append(esc(v.optString("Note"))).append("</p>");
@@ -876,7 +941,7 @@ public class FieldRecordPages {
 	}
 
 	private static String areaSelect(String name, String selected, JSONArray areas) {
-		StringBuilder sb = new StringBuilder("<select name=\"").append(name).append("\"><option value=\"\">No area</option>");
+		StringBuilder sb = new StringBuilder("<select class=\"frArea\" name=\"").append(name).append("\"><option value=\"\">No area</option>");
 		for (int i = 0; i < areas.length(); i++) {
 			String a = areas.getJSONObject(i).optString("Name");
 			sb.append("<option value=\"").append(esc(a)).append("\"").append(a.equals(selected) ? " selected" : "").append(">").append(esc(a)).append("</option>");

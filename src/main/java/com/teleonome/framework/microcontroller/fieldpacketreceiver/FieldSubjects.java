@@ -420,6 +420,42 @@ public class FieldSubjects {
 		}
 	}
 
+	// "File all as new" (2026-12-04): several arrivals, each into a new plant or bed of its own name, all in one area -
+	// made here first when createArea (the area typed on the Arrivals page). All checked before anything is filed:
+	// arrivals: [{"Arrival Id", "Name"}]. Returns e.g. "Area Kiwis made; 3 filed: Female Kiwi West, ...".
+	public static String fileArrivals(FieldPacketSettings s, JSONArray arrivals, String type, String area, boolean createArea) throws IOException, FieldPacketException {
+		if (arrivals == null || arrivals.length() == 0) throw new FieldPacketException("no visits ticked");
+		area = area == null ? "" : area.trim();
+		synchronized (FieldPacketStore.RECORD_LOCK) {
+			List<String[]> todo = new ArrayList<String[]>();
+			java.util.Set<String> seen = new java.util.HashSet<String>();
+			for (int i = 0; i < arrivals.length(); i++) {
+				JSONObject x = arrivals.optJSONObject(i);
+				if (x == null) continue;
+				String id = x.optString("Arrival Id"), name = x.optString("Name").trim();
+				if (arrivalDir(s, id) == null) throw new FieldPacketException("no arrival " + id + " (already filed?)");
+				if (name.isEmpty()) throw new FieldPacketException("a ticked visit has no name");
+				if (!seen.add(FieldPacketStore.recordId(name))) throw new FieldPacketException("two ticked visits are both called " + name);
+				todo.add(new String[] { id, name });
+			}
+			boolean made = false;
+			if (!area.isEmpty() && !areaExists(s, area)) {
+				if (!createArea) throw new FieldPacketException("no area " + area);
+				createArea(s, area);
+				made = true;
+			}
+			StringBuilder names = new StringBuilder();
+			for (String[] t : todo) {
+				File d = arrivalDir(s, t[0]);
+				String recordId = createSubject(s, t[1], type, area);
+				addVisit(s, recordId, readJson(new File(d, ARRIVAL_FILE)).getJSONObject("Visit"), d);
+				deleteDir(d);
+				names.append(names.length() == 0 ? "" : ", ").append(t[1]);
+			}
+			return (made ? "Area " + area + " made; " : "") + todo.size() + " filed" + (area.isEmpty() ? "" : " into " + area) + ": " + names;
+		}
+	}
+
 	public static void discardArrival(FieldPacketSettings s, String arrivalId) throws IOException, FieldPacketException {
 		synchronized (FieldPacketStore.RECORD_LOCK) {
 			File d = arrivalDir(s, arrivalId);

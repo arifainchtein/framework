@@ -45,6 +45,8 @@ public class FieldPacketListener {
 	public static final String TOTP_HEADER = "X-Totp-Code";
 
 	private static final int MAX_WAITING = 20;  // packets in the inbox before more are refused
+	// actions are small, and since 2026-12-04 the pages queue them without waiting, so many can be sent in one go
+	private static final int MAX_WAITING_ACTIONS = 60;
 
 	private final FieldPacketSettings settings;
 	private HttpServer server;
@@ -161,7 +163,7 @@ public class FieldPacketListener {
 				reply(ex, 400, status("Error", null, "no 6-digit code in " + TOTP_HEADER));
 				return;
 			}
-			if (FieldPacketStore.waiting(settings) >= MAX_WAITING) {
+			if (FieldPacketStore.waiting(settings) >= MAX_WAITING_ACTIONS) {
 				reply(ex, 503, status("Error", null, "the inbox is full - try again after the next Async Cycle"));
 				return;
 			}

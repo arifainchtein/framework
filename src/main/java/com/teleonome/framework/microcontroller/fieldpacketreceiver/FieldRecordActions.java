@@ -15,6 +15,8 @@ import org.json.JSONObject;
  *   {"Action": "deleteArea",     "Name"}                       its plants and beds stay, with no area
  *   {"Action": "fileArrival",    "Arrival Id", "Record Id"}    into an existing plant or bed, or
  *   {"Action": "fileArrival",    "Arrival Id", "Name", "Type": "Plant"|"Bed", "Area"}   into a new one
+ *   {"Action": "fileArrivals",   "Arrivals": [{"Arrival Id", "Name"}], "Type", "Area", "Create Area"?}   several, each
+ *                                into a new one, in one area (made first if "Create Area"); all or nothing
  *   {"Action": "discardArrival", "Arrival Id"}                 kept in discarded/, not deleted
  *   {"Action": "moveSubject",    "Record Id", "Area"}          "" = no area
  *   {"Action": "deleteSubject",  "Record Id"}                  kept in plants-deleted/, not deleted
@@ -35,7 +37,7 @@ import org.json.JSONObject;
 public class FieldRecordActions {
 
 	public static final String[] ACTIONS = { "createArea", "renameArea", "deleteArea", "fileArrival", "discardArrival", "moveSubject", "deleteSubject", "setAnalysis", "addCredit", "setBalance",
-			"addInput", "addInputPhoto", "identifyInput", "saveInput", "deleteInput", "addCare", "deleteCare", "setSize" };
+			"addInput", "addInputPhoto", "identifyInput", "saveInput", "deleteInput", "addCare", "deleteCare", "setSize", "fileArrivals" };
 	// the photo an input action brought, in the inbox beside it (FieldPacketListener.handleInputPhoto)
 	public static final String PHOTO_PATTERN = "act-[0-9a-f-]{36}\\.jpg";
 	public static final String KEY_FILE = "anthropic.key";
@@ -107,6 +109,8 @@ public class FieldRecordActions {
 			String id = FieldSubjects.fileArrival(s, a.optString("Arrival Id"), a.optString("Record Id", ""), a.optString("Name"), a.optString("Type"), a.optString("Area", ""));
 			return "Filed into " + id;
 		}
+		case "fileArrivals":
+			return FieldSubjects.fileArrivals(s, a.optJSONArray("Arrivals"), a.optString("Type"), a.optString("Area", ""), a.optBoolean("Create Area", false));
 		case "discardArrival":
 			FieldSubjects.discardArrival(s, a.optString("Arrival Id"));
 			return "Arrival discarded (kept in discarded/)";
