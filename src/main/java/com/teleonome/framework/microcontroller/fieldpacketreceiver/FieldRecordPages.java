@@ -741,7 +741,8 @@ public class FieldRecordPages {
 					.put("Type", r.optString("Record Type", FieldSubjects.TYPE_PLANT)).put("Area", r.optString("Area"))
 					.put("Visits", n).put("Last Visit", n > 0 ? visits.getJSONObject(n - 1).optString("Visit Time") : ""));
 		}
-		return new JSONObject().put("Areas", areas).put("Subjects", subjects).toString();
+		// Arrivals: how many visits wait to be filed (the Home page's "Arrivals (n)" pill, 2026-12-03)
+		return new JSONObject().put("Areas", areas).put("Subjects", subjects).put("Arrivals", FieldSubjects.arrivals(settings).size()).toString();
 	}
 
 	// ---------------------------------------------------------------- pieces
