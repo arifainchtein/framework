@@ -23,6 +23,7 @@ import org.json.JSONObject;
  *   areas.json                         {"Areas": [{"Name", "Created"}]}
  *   plants/<record id>/record.json     a subject: {"Record Id", "Record Type": "Plant"|"Bed", "Plant" (its name),
  *                                      "Area" ("" = none), "Created", "Last Updated", "Visits": [...]} + its photos
+ *   plants-deleted/<record id>/       a deleted plant or bed, kept as it was
  *   arrivals/<packet id>/arrival.json  a visit not filed yet: {"Visit": {...as in a record}, "Suggested": {"Name",
  *                                      "Type", "Area", "Record Id"}, "Received"} + its photos
  * Every read-modify-write is under FieldPacketStore.RECORD_LOCK.
@@ -133,6 +134,21 @@ public class FieldSubjects {
 		if (recordId == null || !recordId.matches(ID_PATTERN) || recordId.startsWith(".")) return null;
 		File f = new File(FieldPacketStore.recordDir(s, recordId), FieldPacketStore.RECORD_FILE);
 		return f.isFile() ? f : null;
+	}
+
+	// A plant or bed with its visits, photos and care (2026-12-03): kept in plants-deleted/<record id>, not deleted
+	// (a later one of the same id is kept as <record id>_2, _3...). It goes from the denome, the index and the farm page.
+	public static String deleteSubject(FieldPacketSettings s, String recordId) throws IOException, FieldPacketException {
+		synchronized (FieldPacketStore.RECORD_LOCK) {
+			File f = recordFile(s, recordId);
+			if (f == null) throw new FieldPacketException("no plant or bed " + recordId);
+			String name = readJson(f).optString("Plant", recordId);
+			File deleted = new File(s.root, "plants-deleted"), to = new File(deleted, recordId);
+			for (int i = 2; to.exists(); i++) to = new File(deleted, recordId + "_" + i);
+			deleted.mkdirs();
+			Files.move(f.getParentFile().toPath(), to.toPath());
+			return name;
+		}
 	}
 
 	public static void setArea(FieldPacketSettings s, String recordId, String area) throws IOException, FieldPacketException {

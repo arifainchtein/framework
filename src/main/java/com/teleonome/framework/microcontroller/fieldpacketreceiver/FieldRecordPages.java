@@ -403,6 +403,9 @@ public class FieldRecordPages {
 		sb.append("<div class=\"card\"><h2>Move</h2>").append(CODE_BOX)
 				.append("<form onsubmit=\"return frAct({Action:'moveSubject','Record Id':").append(jsString(id)).append(",Area:this.a.value},'frMove')\">")
 				.append(areaSelect("a", area, FieldSubjects.areas(settings))).append("<button>Move</button></form><div id=\"frMove\" class=\"msg\"></div></div>");
+		sb.append("<div class=\"card\"><h2>Delete</h2><div class=\"m\">Its visits, photos and care go too. Kept on Annabelle in plants-deleted/, not erased.</div>")
+				.append("<form onsubmit=\"return confirm(").append(jsString("Delete " + r.optString("Plant") + " and all its visits?")).append(") && frAct({Action:'deleteSubject','Record Id':").append(jsString(id))
+				.append("},'frDelS',function(){return ").append(jsString(area.isEmpty() ? "/fieldrecords/" : "/fieldrecords/area/" + enc(area) + "/")).append("})\"><button class=\"sec\">Delete ").append(esc(r.optString("Plant"))).append("</button></form><div id=\"frDelS\" class=\"msg\"></div></div>");
 		return page(r.optString("Plant"), sb.toString());
 	}
 

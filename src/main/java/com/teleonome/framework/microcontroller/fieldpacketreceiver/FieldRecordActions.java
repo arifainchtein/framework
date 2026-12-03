@@ -17,6 +17,7 @@ import org.json.JSONObject;
  *   {"Action": "fileArrival",    "Arrival Id", "Name", "Type": "Plant"|"Bed", "Area"}   into a new one
  *   {"Action": "discardArrival", "Arrival Id"}                 kept in discarded/, not deleted
  *   {"Action": "moveSubject",    "Record Id", "Area"}          "" = no area
+ *   {"Action": "deleteSubject",  "Record Id"}                  kept in plants-deleted/, not deleted
  *   {"Action": "setAnalysis",    "Enabled", "Model", "Effort"} + a key, kept apart (FieldPacketStore.writeSecret):
  *                                writes /home/pi/Teleonome/secrets/anthropic.key (owner-only, the folder too) when a key
  *                                came, and analysis.properties
@@ -33,7 +34,7 @@ import org.json.JSONObject;
  */
 public class FieldRecordActions {
 
-	public static final String[] ACTIONS = { "createArea", "renameArea", "deleteArea", "fileArrival", "discardArrival", "moveSubject", "setAnalysis", "addCredit", "setBalance",
+	public static final String[] ACTIONS = { "createArea", "renameArea", "deleteArea", "fileArrival", "discardArrival", "moveSubject", "deleteSubject", "setAnalysis", "addCredit", "setBalance",
 			"addInput", "addInputPhoto", "identifyInput", "saveInput", "deleteInput", "addCare", "deleteCare", "setSize" };
 	// the photo an input action brought, in the inbox beside it (FieldPacketListener.handleInputPhoto)
 	public static final String PHOTO_PATTERN = "act-[0-9a-f-]{36}\\.jpg";
@@ -136,6 +137,8 @@ public class FieldRecordActions {
 		case "setSize":
 			FieldSubjects.setSize(s, a.optString("Record Id"), a.optString("Size"));
 			return a.optString("Record Id") + (a.optString("Size").trim().isEmpty() ? ": no size" : ": size " + a.optString("Size").trim());
+		case "deleteSubject":
+			return FieldSubjects.deleteSubject(s, a.optString("Record Id")) + " deleted (kept in plants-deleted/)";
 		case "moveSubject":
 			FieldSubjects.setArea(s, a.optString("Record Id"), a.optString("Area", ""));
 			return a.optString("Record Id") + (a.optString("Area", "").isEmpty() ? " has no area now" : " moved to " + a.optString("Area"));
