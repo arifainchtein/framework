@@ -65,6 +65,7 @@ public class FieldRecordPages {
 			+ ".row{display:flex;gap:6px;margin-bottom:6px}.fi .row .in{flex:1 1 auto;width:auto;min-width:0}.fi .row .amt,.fi .row .un{flex:0 0 72px;width:72px}"
 			+ "#frQ{position:fixed;right:10px;bottom:10px;max-width:min(440px,92vw);max-height:45vh;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:13px;box-shadow:0 2px 12px rgba(0,0,0,.25);z-index:50}"
 			+ "#frQ .it{margin:4px 0}#frQ button{font-size:12px;padding:3px 8px}#frQ .bad{color:#dc3545}.queued{opacity:.45;pointer-events:none}"
+			+ ".pen{font-size:20px;text-decoration:none;margin-left:6px;color:var(--muted)}.pen:hover{color:var(--link)}label.ed{display:inline-block;width:46px}"
 			+ "</style>";
 
 	// Every form here: fields + a code -> POST /fieldaction. Since 2026-12-04 nothing waits for the Async Cycle: the action
@@ -75,7 +76,7 @@ public class FieldRecordPages {
 	// refused); a code typed on the page is used for every action there, for 12 minutes (the ESP32 takes them up to 15).
 	private static final String SCRIPT = "<script>"
 			+ "function frCode(){var c=document.getElementById('frCode'),d=document.getElementById('frCode2');var box=(d&&d.value.trim())?d:c;var v=box?box.value.trim():'';"
-			+ "if(!/^\\d{6}$/.test(v)){alert('Type the 6-digit code first - the code box is empty.');if(box){box.focus();box.scrollIntoView({block:'center'})}return null;}"
+			+ "if(!/^\\d{6}$/.test(v)){alert('Type the 6-digit code first - the code box is empty.');var hid=box&&box.closest('[hidden]');if(hid)hid.hidden=false;if(box){box.focus();box.scrollIntoView({block:'center'})}return null;}"
 			+ "if(window.frCodeAt&&Date.now()-window.frCodeAt>720000){alert('That code was typed more than 12 minutes ago - Annabelle would refuse it. Type the code showing now.');[c,d].forEach(function(e){if(e)e.value=''});if(box)box.focus();return null;}"
 			+ "return v;}"
 			+ "function frLabel(a){var n=a.Name||'';switch(a.Action){case 'createArea':return 'Make area '+n;case 'renameArea':return 'Rename area '+n+' to '+(a['New Name']||'');case 'deleteArea':return 'Delete area '+n;"
@@ -402,14 +403,33 @@ public class FieldRecordPages {
 		return page("Arrivals", sb.toString());
 	}
 
+	// The plant's Edit card (2026-12-04, Ari): opened by the pencil beside its name, at the top - the code, then Name,
+	// Size, Area and Delete, each its own action. (They were cards at the bottom, under the visits and analyses.)
+	private String editCard(JSONObject r) throws IOException {
+		String id = r.optString("Record Id"), area = r.optString("Area"), name = r.optString("Plant");
+		return "<div id=\"frEdit\" class=\"card\" hidden><h2>Edit</h2>" + CODE_BOX
+				+ "<form onsubmit=\"return frAct({Action:'renameSubject','Record Id':" + jsString(id) + ",Name:this.nm.value},'frEditMsg')\">"
+				+ "<label class=\"m ed\">Name</label><input name=\"nm\" maxlength=\"60\" required value=\"" + esc(name) + "\"><button>Rename</button></form>"
+				+ "<form onsubmit=\"return frAct({Action:'setSize','Record Id':" + jsString(id) + ",Size:this.z.value},'frEditMsg')\">"
+				+ "<label class=\"m ed\">Size</label><input name=\"z\" maxlength=\"80\" value=\"" + esc(r.optString("Size")) + "\" placeholder=\"e.g. pot 50 L, 2 m canopy\"><button>Save</button></form>"
+				+ "<form onsubmit=\"return frAct({Action:'moveSubject','Record Id':" + jsString(id) + ",Area:this.a.value},'frEditMsg')\">"
+				+ "<label class=\"m ed\">Area</label>" + areaSelect("a", area, FieldSubjects.areas(settings)) + "<button>Move</button></form>"
+				+ "<form onsubmit=\"return confirm(" + jsString("Delete " + name + " and all its visits? It is kept on Annabelle in plants-deleted/, not erased.") + ") && frAct({Action:'deleteSubject','Record Id':" + jsString(id) + "},'frEditMsg')\">"
+				+ "<label class=\"m ed\"></label><button class=\"sec\">Delete " + esc(name) + "</button></form>"
+				+ "<div class=\"m\">Size helps Claude say how many litres. Changes are done at the next Async Cycle.</div><div id=\"frEditMsg\" class=\"msg\"></div></div>";
+	}
+
 	private String recordPage(JSONObject r) throws IOException {
 		String id = r.optString("Record Id"), area = r.optString("Area");
 		StringBuilder sb = new StringBuilder("<nav><a href=\"/fieldrecords/\">Field Records</a>"
 				+ (area.isEmpty() ? "" : " &rsaquo; <a href=\"/fieldrecords/area/" + enc(area) + "/\">" + esc(area) + "</a>")
 				+ " &middot; <a href=\"record.json\">record.json</a></nav>"
-				+ titleBar(esc(r.optString("Plant")) + " <span class=\"m\">" + esc(r.optString("Record Type", "Plant")) + "</span>", id + "/", r.optString("Plant"))
+				+ titleBar(esc(r.optString("Plant")) + " <span class=\"m\">" + esc(r.optString("Record Type", "Plant"))
+						+ "</span> <a href=\"#\" class=\"pen\" title=\"Edit name, size, area\" aria-label=\"Edit\" onclick=\"var f=document.getElementById('frEdit');f.hidden=!f.hidden;return false\">&#9998;</a>", id + "/", r.optString("Plant"))
 				+ "<p class=\"m\">" + (area.isEmpty() ? "Not in an area" : "In " + esc(area)) + (r.optString("Size").isEmpty() ? "" : " &middot; " + esc(r.optString("Size")))
-				+ " &middot; record since " + esc(r.optString("Created")) + "</p>" + careBadges(r) + careDialog());
+				+ " &middot; record since " + esc(r.optString("Created")) + "</p>"
+				+ editCard(r)
+				+ careBadges(r) + careDialog());
 		JSONArray visits = r.optJSONArray("Visits");
 		if (visits == null) visits = new JSONArray();
 		boolean any = false;
@@ -469,18 +489,6 @@ public class FieldRecordPages {
 					.append(",'Care Id':").append(jsString(c.optString("Care Id"))).append("},'frCareList')\">delete</a></div>");
 		}
 		sb.append("<div id=\"frCareList\" class=\"msg\"></div></div>");
-		sb.append("<div class=\"card\"><h2>Name</h2>").append(CODE_BOX)
-				.append("<form onsubmit=\"return frAct({Action:'renameSubject','Record Id':").append(jsString(id)).append(",Name:this.nm.value},'frName')\">")
-				.append("<input name=\"nm\" maxlength=\"60\" required value=\"").append(esc(r.optString("Plant"))).append("\"><button>Rename</button></form><div id=\"frName\" class=\"msg\"></div></div>");
-		sb.append("<div class=\"card\"><h2>Size</h2><div class=\"m\">So Claude can say how many litres - e.g. pot 50 L, 2 m canopy, bed 1.2 x 3 m.</div>")
-				.append("<form onsubmit=\"return frAct({Action:'setSize','Record Id':").append(jsString(id)).append(",Size:this.z.value},'frSize')\">")
-				.append("<input name=\"z\" maxlength=\"80\" value=\"").append(esc(r.optString("Size"))).append("\" placeholder=\"e.g. 2 m canopy\"><button>Save</button></form><div id=\"frSize\" class=\"msg\"></div></div>");
-		sb.append("<div class=\"card\"><h2>Move</h2>")
-				.append("<form onsubmit=\"return frAct({Action:'moveSubject','Record Id':").append(jsString(id)).append(",Area:this.a.value},'frMove')\">")
-				.append(areaSelect("a", area, FieldSubjects.areas(settings))).append("<button>Move</button></form><div id=\"frMove\" class=\"msg\"></div></div>");
-		sb.append("<div class=\"card\"><h2>Delete</h2><div class=\"m\">Its visits, photos and care go too. Kept on Annabelle in plants-deleted/, not erased.</div>")
-				.append("<form onsubmit=\"return confirm(").append(jsString("Delete " + r.optString("Plant") + " and all its visits?")).append(") && frAct({Action:'deleteSubject','Record Id':").append(jsString(id))
-				.append("},'frDelS',function(){return ").append(jsString(area.isEmpty() ? "/fieldrecords/" : "/fieldrecords/area/" + enc(area) + "/")).append("})\"><button class=\"sec\">Delete ").append(esc(r.optString("Plant"))).append("</button></form><div id=\"frDelS\" class=\"msg\"></div></div>");
 		return page(r.optString("Plant"), sb.toString());
 	}
 
