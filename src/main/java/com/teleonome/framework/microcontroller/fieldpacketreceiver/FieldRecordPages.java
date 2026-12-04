@@ -65,7 +65,7 @@ public class FieldRecordPages {
 			+ ".row{display:flex;gap:6px;margin-bottom:6px}.fi .row .in{flex:1 1 auto;width:auto;min-width:0}.fi .row .amt,.fi .row .un{flex:0 0 72px;width:72px}"
 			+ "#frQ{position:fixed;right:10px;bottom:10px;max-width:min(440px,92vw);max-height:45vh;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:13px;box-shadow:0 2px 12px rgba(0,0,0,.25);z-index:50}"
 			+ "#frQ .it{margin:4px 0}#frQ button{font-size:12px;padding:3px 8px}#frQ .bad{color:#dc3545}.queued{opacity:.45;pointer-events:none}"
-			+ ".lirr{display:inline-block;padding:3px 10px;border-radius:99px;background:#e3eefb;color:#1d4f8a;font-size:14px;font-weight:600}"
+			+ ".lirr{display:inline-block;padding:3px 10px;border-radius:99px;background:#e3eefb;color:#1d4f8a;font-size:14px;font-weight:600;margin:0 4px 4px 0}.lirr.fed{background:#efe6da;color:#6b4a2b}"
 			+ ".pen{font-size:20px;text-decoration:none;margin-left:6px;color:var(--muted)}.pen:hover{color:var(--link)}label.ed{display:inline-block;width:46px}"
 			+ "</style>";
 
@@ -929,27 +929,32 @@ public class FieldRecordPages {
 		return sb.toString();
 	}
 
-	// "Last irrigation 5 days ago" (2026-12-04, Ari): whole calendar days on Annabelle's clock, no hours. Care Times are
-	// "yyyy-MM-dd HH:mm" local; the latest Time wins (a round can be entered a day late, after a later single entry).
+	// "Last irrigation 5 days ago" and "Last fed 2 days ago" (2026-12-04, Ari): whole calendar days on Annabelle's clock,
+	// no hours. Care Times are "yyyy-MM-dd HH:mm" local; the latest Time wins (a round can be entered a day late).
 	static String lastIrrigationLabel(JSONObject r) {
+		return careAgeLabel(r, "Irrigated", "Last irrigation", "No irrigation recorded", "lirr")
+				+ " " + careAgeLabel(r, "Fertilized", "Last fed", "Never fed", "lirr fed");
+	}
+
+	private static String careAgeLabel(JSONObject r, String kind, String label, String none, String cls) {
 		JSONArray care = r.optJSONArray("Care");
 		String latest = "";
 		for (int i = 0; care != null && i < care.length(); i++) {
 			JSONObject c = care.getJSONObject(i);
-			if ("Irrigated".equals(c.optString("Kind")) && c.optString("Time").compareTo(latest) > 0) latest = c.optString("Time");
+			if (kind.equals(c.optString("Kind")) && c.optString("Time").compareTo(latest) > 0) latest = c.optString("Time");
 		}
 		String text;
 		if (latest.length() < 10) {
-			text = "No irrigation recorded";
+			text = none;
 		} else {
 			try {
 				long days = java.time.temporal.ChronoUnit.DAYS.between(java.time.LocalDate.parse(latest.substring(0, 10)), java.time.LocalDate.now());
-				text = "Last irrigation " + (days <= 0 ? "today" : days == 1 ? "yesterday" : days + " days ago");
+				text = label + " " + (days <= 0 ? "today" : days == 1 ? "yesterday" : days + " days ago");
 			} catch (java.time.format.DateTimeParseException e) {
-				text = "Last irrigation " + latest;
+				text = label + " " + latest;
 			}
 		}
-		return "<span class=\"lirr\" title=\"" + esc(latest) + "\">" + text + "</span>";
+		return "<span class=\"" + cls + "\" title=\"" + esc(latest) + "\">" + text + "</span>";
 	}
 
 	private static String lastCare(JSONObject r) {
