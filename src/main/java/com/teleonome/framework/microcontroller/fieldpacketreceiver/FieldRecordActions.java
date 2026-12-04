@@ -19,6 +19,7 @@ import org.json.JSONObject;
  *                                into a new one, in one area (made first if "Create Area"); all or nothing
  *   {"Action": "discardArrival", "Arrival Id"}                 kept in discarded/, not deleted
  *   {"Action": "moveSubject",    "Record Id", "Area"}          "" = no area
+ *   {"Action": "renameSubject",  "Record Id", "Name"}          only the name shown; the id, visits and care stay
  *   {"Action": "deleteSubject",  "Record Id"}                  kept in plants-deleted/, not deleted
  *   {"Action": "setAnalysis",    "Enabled", "Model", "Effort"} + a key, kept apart (FieldPacketStore.writeSecret):
  *                                writes /home/pi/Teleonome/secrets/anthropic.key (owner-only, the folder too) when a key
@@ -37,7 +38,7 @@ import org.json.JSONObject;
 public class FieldRecordActions {
 
 	public static final String[] ACTIONS = { "createArea", "renameArea", "deleteArea", "fileArrival", "discardArrival", "moveSubject", "deleteSubject", "setAnalysis", "addCredit", "setBalance",
-			"addInput", "addInputPhoto", "identifyInput", "saveInput", "deleteInput", "addCare", "deleteCare", "setSize", "fileArrivals" };
+			"addInput", "addInputPhoto", "identifyInput", "saveInput", "deleteInput", "addCare", "deleteCare", "setSize", "fileArrivals", "renameSubject" };
 	// the photo an input action brought, in the inbox beside it (FieldPacketListener.handleInputPhoto)
 	public static final String PHOTO_PATTERN = "act-[0-9a-f-]{36}\\.jpg";
 	public static final String KEY_FILE = "anthropic.key";
@@ -143,6 +144,8 @@ public class FieldRecordActions {
 			return a.optString("Record Id") + (a.optString("Size").trim().isEmpty() ? ": no size" : ": size " + a.optString("Size").trim());
 		case "deleteSubject":
 			return FieldSubjects.deleteSubject(s, a.optString("Record Id")) + " deleted (kept in plants-deleted/)";
+		case "renameSubject":
+			return FieldSubjects.renameSubject(s, a.optString("Record Id"), a.optString("Name"));
 		case "moveSubject":
 			FieldSubjects.setArea(s, a.optString("Record Id"), a.optString("Area", ""));
 			return a.optString("Record Id") + (a.optString("Area", "").isEmpty() ? " has no area now" : " moved to " + a.optString("Area"));

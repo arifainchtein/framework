@@ -163,6 +163,32 @@ public class FieldSubjects {
 		}
 	}
 
+	// A new name for a plant or bed (2026-12-04): only its "Plant" (the name shown everywhere) changes; its Record Id,
+	// folder, visits and care stay, so Paula's "For" list, the denome pointer and devices keep finding it. The old name
+	// is kept in "Former Names". No two plants or beds may share a name (their denes would collide in an area's chain).
+	public static String renameSubject(FieldPacketSettings s, String recordId, String newName) throws IOException, FieldPacketException {
+		newName = newName == null ? "" : newName.trim().replaceAll("\\s+", " ");
+		if (newName.isEmpty() || newName.length() > 60) throw new FieldPacketException("a name is 1-60 characters");
+		synchronized (FieldPacketStore.RECORD_LOCK) {
+			File f = recordFile(s, recordId);
+			if (f == null) throw new FieldPacketException("no plant or bed " + recordId);
+			for (JSONObject other : subjects(s)) {
+				if (!recordId.equals(other.optString("Record Id")) && newName.equalsIgnoreCase(other.optString("Plant").trim()))
+					throw new FieldPacketException("there is already a plant or bed called " + other.optString("Plant"));
+			}
+			JSONObject r = readJson(f);
+			String old = r.optString("Plant");
+			if (old.equals(newName)) return old + " keeps its name";
+			JSONArray former = r.optJSONArray("Former Names");
+			if (former == null) r.put("Former Names", former = new JSONArray());
+			former.put(new JSONObject().put("Name", old).put("Until", now()));
+			r.put("Plant", newName);
+			r.put("Last Updated", now());
+			FieldPacketStore.writeJson(f, r);
+			return old + " is now " + newName;
+		}
+	}
+
 	// A new subject; its id comes from its name, made unique if a subject of another name already has it.
 	public static String createSubject(FieldPacketSettings s, String name, String type, String area) throws IOException, FieldPacketException {
 		name = name == null ? "" : name.trim();

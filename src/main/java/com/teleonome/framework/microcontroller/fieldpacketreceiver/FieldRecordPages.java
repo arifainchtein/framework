@@ -81,7 +81,7 @@ public class FieldRecordPages {
 			+ "function frLabel(a){var n=a.Name||'';switch(a.Action){case 'createArea':return 'Make area '+n;case 'renameArea':return 'Rename area '+n+' to '+(a['New Name']||'');case 'deleteArea':return 'Delete area '+n;"
 			+ "case 'fileArrival':return n?'File '+n+' as new'+(a.Area?' in '+a.Area:''):'File a visit';case 'fileArrivals':return 'File '+(a.Arrivals||[]).length+' visits as new'+(a.Area?' in '+a.Area:'');"
 			+ "case 'discardArrival':return 'Discard a visit';case 'addCare':var t=document.getElementById('frCareT');return t?t.textContent:a.Kind;case 'setAnalysis':return 'Analysis settings';"
-			+ "case 'moveSubject':return 'Move to '+(a.Area||'no area');case 'setSize':return 'Size '+(a.Size||'');default:return a.Action;}}"
+			+ "case 'moveSubject':return 'Move to '+(a.Area||'no area');case 'renameSubject':return 'Rename to '+(a.Name||'');case 'setSize':return 'Size '+(a.Size||'');default:return a.Action;}}"
 			+ "function frQ(){try{return JSON.parse(localStorage.getItem('frQueue')||'[]')}catch(e){return []}}"
 			+ "function frQSave(q){try{localStorage.setItem('frQueue',JSON.stringify(q))}catch(e){}}"
 			+ "function frQAdd(id,label,go,area){var q=frQ();q.push({id:id,label:label,go:go||'',area:area||'',at:Date.now(),state:'Inbox'});frQSave(q);frQDraw();frQPoll();}"
@@ -469,10 +469,13 @@ public class FieldRecordPages {
 					.append(",'Care Id':").append(jsString(c.optString("Care Id"))).append("},'frCareList')\">delete</a></div>");
 		}
 		sb.append("<div id=\"frCareList\" class=\"msg\"></div></div>");
+		sb.append("<div class=\"card\"><h2>Name</h2>").append(CODE_BOX)
+				.append("<form onsubmit=\"return frAct({Action:'renameSubject','Record Id':").append(jsString(id)).append(",Name:this.nm.value},'frName')\">")
+				.append("<input name=\"nm\" maxlength=\"60\" required value=\"").append(esc(r.optString("Plant"))).append("\"><button>Rename</button></form><div id=\"frName\" class=\"msg\"></div></div>");
 		sb.append("<div class=\"card\"><h2>Size</h2><div class=\"m\">So Claude can say how many litres - e.g. pot 50 L, 2 m canopy, bed 1.2 x 3 m.</div>")
 				.append("<form onsubmit=\"return frAct({Action:'setSize','Record Id':").append(jsString(id)).append(",Size:this.z.value},'frSize')\">")
 				.append("<input name=\"z\" maxlength=\"80\" value=\"").append(esc(r.optString("Size"))).append("\" placeholder=\"e.g. 2 m canopy\"><button>Save</button></form><div id=\"frSize\" class=\"msg\"></div></div>");
-		sb.append("<div class=\"card\"><h2>Move</h2>").append(CODE_BOX)
+		sb.append("<div class=\"card\"><h2>Move</h2>")
 				.append("<form onsubmit=\"return frAct({Action:'moveSubject','Record Id':").append(jsString(id)).append(",Area:this.a.value},'frMove')\">")
 				.append(areaSelect("a", area, FieldSubjects.areas(settings))).append("<button>Move</button></form><div id=\"frMove\" class=\"msg\"></div></div>");
 		sb.append("<div class=\"card\"><h2>Delete</h2><div class=\"m\">Its visits, photos and care go too. Kept on Annabelle in plants-deleted/, not erased.</div>")
