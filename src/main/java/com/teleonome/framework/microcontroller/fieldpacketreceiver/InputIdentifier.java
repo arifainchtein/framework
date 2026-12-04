@@ -125,6 +125,7 @@ public class InputIdentifier {
 			log.put("Model Asked", p.getProperty("model", "claude-opus-5-5").trim());
 			log.put("Effort", p.getProperty("identifyEffort", "medium").trim());
 			long started = System.currentTimeMillis();
+			long aiWork = AiActivity.start("Input", "the label of " + (input.optString("Name").isEmpty() ? "a new input" : input.optString("Name")));  // the Home page's AI banner
 			try {
 				JSONObject[] answer = identify(client, p, settings, input, log);
 				JSONObject fields = answer[0], identification = answer[1];
@@ -151,6 +152,8 @@ public class InputIdentifier {
 				}
 				FieldInputs.failed(settings, id, "Claude could not read it: " + e.getMessage());
 				logger.warn("Could not identify input " + id + ": " + e);
+			} finally {
+				AiActivity.end(aiWork);
 			}
 		}
 	}

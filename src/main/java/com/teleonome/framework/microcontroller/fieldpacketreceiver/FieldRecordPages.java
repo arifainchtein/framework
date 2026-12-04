@@ -71,12 +71,13 @@ public class FieldRecordPages {
 	// joins a queue kept in localStorage (frQ), shown on every page in a small panel that asks Annabelle what became of each
 	// (GET /fieldaction/<id>) and offers a refresh when some are done - so many changes can be sent one after another.
 	// An area just queued shows at once in every area list ("being made"); actions are carried out in the order sent.
-	// A code typed more than 12 minutes ago is not used again (the ESP32 takes codes up to 15 min old).
+	// The code box is always empty when a page opens (2026-12-04, Ari: a remembered code was easy to miss, and was
+	// refused); a code typed on the page is used for every action there, for 12 minutes (the ESP32 takes them up to 15).
 	private static final String SCRIPT = "<script>"
-			+ "function frCode(){var c=document.getElementById('frCode'),d=document.getElementById('frCode2');var v=(d&&d.value.trim())||(c?c.value.trim():'');if(!/^\\d{6}$/.test(v)){alert('Type the 6-digit code first (at the top of the page).');return null;}"
-			+ "var old='',at=0;try{old=sessionStorage.getItem('frCode')||'';at=+(sessionStorage.getItem('frCodeAt')||0)}catch(e){}"
-			+ "if(v===old&&at&&Date.now()-at>720000){alert('That code was typed more than 12 minutes ago - Annabelle would refuse it. Type the code showing now.');[c,d].forEach(function(e){if(e)e.value=''});try{sessionStorage.removeItem('frCode')}catch(e){}return null;}"
-			+ "try{if(v!==old||!at){sessionStorage.setItem('frCode',v);sessionStorage.setItem('frCodeAt',String(Date.now()))}}catch(e){}return v;}"
+			+ "function frCode(){var c=document.getElementById('frCode'),d=document.getElementById('frCode2');var box=(d&&d.value.trim())?d:c;var v=box?box.value.trim():'';"
+			+ "if(!/^\\d{6}$/.test(v)){alert('Type the 6-digit code first - the code box is empty.');if(box){box.focus();box.scrollIntoView({block:'center'})}return null;}"
+			+ "if(window.frCodeAt&&Date.now()-window.frCodeAt>720000){alert('That code was typed more than 12 minutes ago - Annabelle would refuse it. Type the code showing now.');[c,d].forEach(function(e){if(e)e.value=''});if(box)box.focus();return null;}"
+			+ "return v;}"
 			+ "function frLabel(a){var n=a.Name||'';switch(a.Action){case 'createArea':return 'Make area '+n;case 'renameArea':return 'Rename area '+n+' to '+(a['New Name']||'');case 'deleteArea':return 'Delete area '+n;"
 			+ "case 'fileArrival':return n?'File '+n+' as new'+(a.Area?' in '+a.Area:''):'File a visit';case 'fileArrivals':return 'File '+(a.Arrivals||[]).length+' visits as new'+(a.Area?' in '+a.Area:'');"
 			+ "case 'discardArrival':return 'Discard a visit';case 'addCare':var t=document.getElementById('frCareT');return t?t.textContent:a.Kind;case 'setAnalysis':return 'Analysis settings';"
@@ -129,7 +130,7 @@ public class FieldRecordPages {
 			+ "frQAdd(j['Action Id'],inputId?'Another photo of an input':'A new input from its photo','input');if(m)m.textContent='Queued - Annabelle checks the code, then Claude reads the label. You can carry on.';})"
 			+ ".catch(function(){if(m)m.textContent='Could not reach the receiver.'});},'image/jpeg',0.85);};"
 			+ "img.onerror=function(){if(m)m.textContent='That photo cannot be read here - try a JPEG.';};img.src=URL.createObjectURL(f);return false;}"
-			+ "document.addEventListener('DOMContentLoaded',function(){try{var v=sessionStorage.getItem('frCode');['frCode','frCode2'].forEach(function(i){var c=document.getElementById(i);if(c&&v)c.value=v})}catch(e){}frQDraw();frQPoll();});"
+			+ "document.addEventListener('DOMContentLoaded',function(){['frCode','frCode2'].forEach(function(i){var c=document.getElementById(i);if(c){c.value='';c.addEventListener('input',function(){window.frCodeAt=Date.now()})}});frQDraw();frQPoll();});"
 			// the Irrigate / Fertilize popup (careDialog)
 			+ "function frPad(n){return(n<10?'0':'')+n}"
 			+ "function frCare(kind,id,name,litres){var d=document.getElementById('frCareD');if(!d)return;var f=d.querySelector('form');f.dataset.kind=kind;f.dataset.id=id;"
@@ -218,6 +219,11 @@ public class FieldRecordPages {
 		}
 		if (path.equals("/subjects.json")) {
 			json(ex, subjectsJson());
+			return;
+		}
+		// what Claude is doing now, for the Home page's AI banner (2026-12-04, AiActivity)
+		if (path.equals("/ai.json")) {
+			json(ex, AiActivity.status().toString());
 			return;
 		}
 		if (path.equals("/analysis")) {
@@ -480,8 +486,15 @@ public class FieldRecordPages {
 	// The Analysis page's "Request log" (2026-12-02): FieldPackets/analysis-log.jsonl (FieldRecordAnalyzer.LOG_FILE -
 	// named here, not referenced, so this page doesn't load the Anthropic SDK), newest first, the last LOG_PAGE_MAX.
 	private static final int LOG_PAGE_MAX = 200;
+	// The Analysis pages' pills (2026-12-04): Request Log first (the Home page's cog and AI banner open it), then
+	// Configuration (Claude on/off, model, effort, key, credits).
+	private static String analysisPills(boolean log) {
+		return "<div class=\"tbb\" style=\"margin:4px 0 12px\"><a href=\"/fieldrecords/analysis/log\"" + (log ? " class=\"on\"" : "") + ">Request Log</a>"
+				+ "<a href=\"/fieldrecords/analysis\"" + (log ? "" : " class=\"on\"") + ">Configuration</a></div>";
+	}
+
 	private String analysisLogPage() throws IOException {
-		StringBuilder sb = new StringBuilder("<nav><a href=\"/fieldrecords/\">Field Records</a> &middot; <a href=\"/fieldrecords/analysis\">Analysis</a></nav><h1>Request log</h1>");
+		StringBuilder sb = new StringBuilder("<nav><a href=\"/fieldrecords/\">Field Records</a></nav><h1>Analysis</h1>" + analysisPills(true));
 		File f = new File(settings.root, "analysis-log.jsonl");
 		List<String> lines = f.isFile() ? Files.readAllLines(f.toPath(), StandardCharsets.UTF_8) : new java.util.ArrayList<String>();
 		if (lines.isEmpty()) {
@@ -746,7 +759,7 @@ public class FieldRecordPages {
 			String k = new String(Files.readAllBytes(keyFile.toPath()), StandardCharsets.UTF_8).trim();
 			keyText = "saved, ends in &hellip;" + esc(k.length() > 4 ? k.substring(k.length() - 4) : "");
 		}
-		StringBuilder sb = new StringBuilder("<nav><a href=\"/fieldrecords/\">Field Records</a></nav><h1>Analysis</h1>");
+		StringBuilder sb = new StringBuilder("<nav><a href=\"/fieldrecords/\">Field Records</a></nav><h1>Analysis</h1>" + analysisPills(false));
 		sb.append("<div class=\"card\"><h2>Now</h2><div>Analysis is <strong>").append(on ? "on" : "off").append("</strong>")
 				.append(on ? " &middot; " + esc(model) + ", effort " + esc(effort) : "").append("</div><div class=\"m\">API key: ").append(keyText).append("</div>");
 		File st = new File(settings.root, "analysis-status.json");

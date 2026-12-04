@@ -150,6 +150,7 @@ public class FieldRecordAnalyzer {
 				log.put("Model Asked", p.getProperty("model", "claude-opus-5-5").trim());
 				log.put("Effort", p.getProperty("effort", "high").trim());
 				long started = System.currentTimeMillis();
+				long aiWork = AiActivity.start("Analysis", record.optString("Plant") + ", visit of " + visit.optString("Visit Time"));  // the Home page's AI banner
 				try {
 					JSONObject analysis = analyze(client, p, record, i, dir, log);
 					log.put("Ok", true);
@@ -176,6 +177,8 @@ public class FieldRecordAnalyzer {
 					failedAt.put(key, System.currentTimeMillis());
 					status(settings, false, "Could not analyse " + record.optString("Plant") + ": " + e.getMessage() + " - trying again in " + RETRY_AFTER_MS / 60000 + " min");
 					logger.warn("Could not analyse " + key + ", trying again in " + RETRY_AFTER_MS / 60000 + " min: " + e);
+				} finally {
+					AiActivity.end(aiWork);
 				}
 				done++;
 			}
