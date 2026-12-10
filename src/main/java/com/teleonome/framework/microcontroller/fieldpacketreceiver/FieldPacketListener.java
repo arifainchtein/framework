@@ -33,6 +33,8 @@ import com.sun.net.httpserver.HttpServer;
  *        state, never content, so it needs no code
  *   POST /fieldinputphoto[?input=<input id>]   body: a JPEG of an input's bag (2026-12-03); makes an addInput (or,
  *        with input, addInputPhoto) action - see handleInputPhoto
+ *   POST /fieldchat/<chat id>  {"Text"} - a question in a chat with Claude about a plant (2026-12-05, FieldChats); no
+ *        code: the chat was started by a startChat action, which had one -> {"Status": "Thinking"} | {"Status": "Error", "Reason"}
  *   GET  /fieldrecords/...          read-only pages of the records (FieldRecordPages)
  *
  * Why the code is not checked here: the secret lives in Annabelle's ESP32 (VerifyUserCode, through the mother
@@ -64,6 +66,7 @@ public class FieldPacketListener {
 		server.createContext("/fieldpacket", this::handlePacket);
 		server.createContext("/fieldaction", this::handleAction);
 		server.createContext("/fieldinputphoto", this::handleInputPhoto);
+		server.createContext("/fieldchat", this::handleChat);
 		final FieldRecordPages pages = new FieldRecordPages(settings);
 		server.createContext("/fieldrecords", ex -> {
 			try {
@@ -245,6 +248,34 @@ public class FieldPacketListener {
 			logger.info("Input photo received: " + action.optString("Action") + " " + id + ", " + jpeg.length / 1024 + " KB");
 			reply(ex, 200, new JSONObject().put("Status", "Received").put("Action Id", id));
 		} catch (Throwable e) {
+			reply(ex, 500, status("Error", null, String.valueOf(e)));
+		}
+	}
+
+	// POST /fieldchat/<chat id>, JSON body {"Text"}: FieldRecordChat answers on a thread of its own; the page polls
+	// GET /fieldrecords/chat/<chat id>/json for the answer.
+	private void handleChat(HttpExchange ex) throws IOException {
+		try {
+			if (!"POST".equals(ex.getRequestMethod())) {
+				reply(ex, 405, status("Error", null, "POST a question to /fieldchat/<chat id>"));
+				return;
+			}
+			String chatId = ex.getRequestURI().getPath().substring("/fieldchat".length()).replaceAll("^/+|/+$", "");
+			byte[] body = readBody(ex.getRequestBody(), 32 * 1024);
+			if (body == null) {
+				reply(ex, 413, status("Error", null, "that question is too long"));
+				return;
+			}
+			String text;
+			try {
+				text = new JSONObject(new String(body, StandardCharsets.UTF_8)).optString("Text");
+			} catch (Exception e) {
+				reply(ex, 400, status("Error", null, "the question is not JSON"));
+				return;
+			}
+			reply(ex, 200, FieldRecordChat.ask(settings, chatId, text));
+		} catch (Throwable e) {  // e.g. the Anthropic SDK missing from the jar
+			logger.warn("Chat question failed: " + e);
 			reply(ex, 500, status("Error", null, String.valueOf(e)));
 		}
 	}

@@ -18,6 +18,7 @@ import com.teleonome.framework.utils.Utils;
 //   runtimeH#overnightmAh#temperature#batteryTemperature#rtcBatV#chemistry#rssi#snr#operatingStatus#sleep#
 //   wifiStatus#opMode#relay#pumpOn#auto#pumpFault#emergencyOpen#pumpReason#flowLpm#flowTotalL#sensors#
 //   sensorsMissing#latitude#longitude#altitude#     (35 tokens: split("#") drops the empty one after the last #)
+//   then, from Annabelle 28 (2026-12-10): batteryHot#batteryAlarmC#chargeStage#   (optional: older lines still parse)
 //
 // The same name and serial number as before, so the device's chain is taken over, now as a Gloria. Its RS485
 // sensor readings (soil probes, rain) come separately, as SensorSampleDeserializer lines.
@@ -37,6 +38,10 @@ public class GloriaDataDeserializer extends AnnabelleDeserializer {
 	private static int n(String[] t, int i) {
 		try { return (int) Double.parseDouble(t[i].replaceAll(" ", "")); } catch (Exception e) { return 0; }
 	}
+
+	// Gloria.ino's ChargeStage, in order - keep in step. The BQ24650 in lead-acid mode holds one voltage for ever, so
+	// "Float" is Gloria's name for absorption tapered to a trickle (the battery is full); "Complete" is LiFePO4 only.
+	private static final String[] CHARGE_STAGES = { "Not Charging", "Bulk", "Absorption", "Float", "Complete" };
 
 	// GloriaPumpRule.h's PumpReason, in order - keep in step
 	private static final String[] PUMP_REASONS = { "idle", "on: rule", "on: manual START", "off: stop rule", "off: no rule",
@@ -151,6 +156,11 @@ public class GloriaDataDeserializer extends AnnabelleDeserializer {
 		p.put(DenomeUtils.buildDeneWordJSONObject("RTC Battery Voltage", "" + rtcBatVolt, "V", TeleonomeConstants.DATATYPE_DOUBLE, true));
 		p.put(DenomeUtils.buildDeneWordJSONObject("Overnight Mah", "" + overnightMah, "mAh", TeleonomeConstants.DATATYPE_DOUBLE, true));
 		p.put(DenomeUtils.buildDeneWordJSONObject("Internal Temperature", "" + temperature, null, TeleonomeConstants.DATATYPE_DOUBLE, true));
+		// only when token 37 is a number: an older Annabelle's line can have "sentby:" / "routes:" there instead
+		if (tokens.length > 37 && tokens[37].trim().matches("-?\\d+")) {
+			int stage = n(tokens, 37);
+			p.put(DenomeUtils.buildDeneWordJSONObject("Charge Stage", stage >= 0 && stage < CHARGE_STAGES.length ? CHARGE_STAGES[stage] : "" + stage, null, TeleonomeConstants.DATATYPE_STRING, true));
+		}
 		if (batteryTemperature > -100 && batteryTemperature < 150) {
 			p.put(DenomeUtils.buildDeneWordJSONObject("Battery Temperature", "" + batteryTemperature, "C", TeleonomeConstants.DATATYPE_DOUBLE, true));
 		}
@@ -167,6 +177,16 @@ public class GloriaDataDeserializer extends AnnabelleDeserializer {
 		aMnemosyneManager.unwrapDouble(teleonomeName, timeMillis, battery.toString(), TeleonomeConstants.DATATYPE_DOUBLE, batteryVoltage, TeleonomeConstants.REMEMBERED_DENEWORD_SOURCE_TELEPATHON, "V");
 		Identity flow = new Identity(teleonomeName, TeleonomeConstants.NUCLEI_TELEPATHONS, deviceName, "Purpose", "Flow Rate");
 		aMnemosyneManager.unwrapDouble(teleonomeName, timeMillis, flow.toString(), TeleonomeConstants.DATATYPE_DOUBLE, flowLpm, TeleonomeConstants.REMEMBERED_DENEWORD_SOURCE_TELEPATHON, "L/min");
+		// 2026-12-10: the Power tab's 1h/24h/7d charts (Battery Current, Solar Voltage, Solar Current) had nothing to show:
+		// only Battery Voltage and Flow Rate were remembered
+		rememberPurpose(teleonomeName, deviceName, timeMillis, "Battery Current", batteryCurrentMa, "mA");
+		rememberPurpose(teleonomeName, deviceName, timeMillis, "Solar Voltage", solarVoltage, "V");
+		rememberPurpose(teleonomeName, deviceName, timeMillis, "Solar Current", solarCurrentMa, "mA");
 		return toReturn;
+	}
+
+	private void rememberPurpose(String teleonomeName, String deviceName, long timeMillis, String word, double value, String units) {
+		Identity identity = new Identity(teleonomeName, TeleonomeConstants.NUCLEI_TELEPATHONS, deviceName, "Purpose", word);
+		aMnemosyneManager.unwrapDouble(teleonomeName, timeMillis, identity.toString(), TeleonomeConstants.DATATYPE_DOUBLE, value, TeleonomeConstants.REMEMBERED_DENEWORD_SOURCE_TELEPATHON, units);
 	}
 }

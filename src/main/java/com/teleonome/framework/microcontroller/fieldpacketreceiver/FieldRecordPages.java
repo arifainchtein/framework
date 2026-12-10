@@ -67,6 +67,11 @@ public class FieldRecordPages {
 			+ "#frQ .it{margin:4px 0}#frQ button{font-size:12px;padding:3px 8px}#frQ .bad{color:#dc3545}.queued{opacity:.45;pointer-events:none}"
 			+ ".lirr{display:inline-block;padding:3px 10px;border-radius:99px;background:#e3eefb;color:#1d4f8a;font-size:14px;font-weight:600;margin:0 4px 4px 0}.lirr.fed{background:#efe6da;color:#6b4a2b}"
 			+ ".pen{font-size:20px;text-decoration:none;margin-left:6px;color:var(--muted)}.pen:hover{color:var(--link)}label.ed{display:inline-block;width:46px}"
+			// a photo opens over the page, not in place of it (2026-12-05, Ari: in the Home page's pill there was no way back)
+			+ "#frLb{position:fixed;inset:0;background:rgba(0,0,0,.88);display:flex;align-items:center;justify-content:center;z-index:100;cursor:zoom-out}"
+			+ "#frLb img{max-width:96vw;max-height:90vh;object-fit:contain;border-radius:6px}#frLb .x{position:absolute;top:8px;right:16px;color:#fff;font-size:36px;line-height:1}"
+			+ ".chm{margin:8px 0;padding:8px 10px;border-radius:10px;white-space:pre-wrap;max-width:92%}.chm.u{background:var(--link);color:#fff;margin-left:auto;width:fit-content}"
+			+ ".chm.a{background:var(--bg);border:1px solid var(--line)}.chm.f{opacity:.6}#frChatBox textarea{width:100%;box-sizing:border-box}"
 			+ "</style>";
 
 	// Every form here: fields + a code -> POST /fieldaction. Since 2026-12-04 nothing waits for the Async Cycle: the action
@@ -83,7 +88,7 @@ public class FieldRecordPages {
 			+ "function frLabel(a){var n=a.Name||'';switch(a.Action){case 'createArea':return 'Make area '+n;case 'renameArea':return 'Rename area '+n+' to '+(a['New Name']||'');case 'deleteArea':return 'Delete area '+n;"
 			+ "case 'fileArrival':return n?'File '+n+' as new'+(a.Area?' in '+a.Area:''):'File a visit';case 'fileArrivals':return 'File '+(a.Arrivals||[]).length+' visits as new'+(a.Area?' in '+a.Area:'');"
 			+ "case 'discardArrival':return 'Discard a visit';case 'addCare':var t=document.getElementById('frCareT');return t?t.textContent:a.Kind;case 'setAnalysis':return 'Analysis settings';"
-			+ "case 'moveSubject':return 'Move to '+(a.Area||'no area');case 'renameSubject':return 'Rename to '+(a.Name||'');case 'setSize':return 'Size '+(a.Size||'');default:return a.Action;}}"
+			+ "case 'moveSubject':return 'Move to '+(a.Area||'no area');case 'renameSubject':return 'Rename to '+(a.Name||'');case 'setSize':return 'Size '+(a.Size||'');case 'startChat':return 'Start a chat';default:return a.Action;}}"
 			+ "function frQ(){try{return JSON.parse(localStorage.getItem('frQueue')||'[]')}catch(e){return []}}"
 			+ "function frQSave(q){try{localStorage.setItem('frQueue',JSON.stringify(q))}catch(e){}}"
 			+ "function frQAdd(id,label,go,area){var q=frQ();q.push({id:id,label:label,go:go||'',area:area||'',at:Date.now(),state:'Inbox'});frQSave(q);frQDraw();frQPoll();}"
@@ -91,8 +96,9 @@ public class FieldRecordPages {
 			+ "function frQPoll(){if(frPolling)return;frPolling=true;setTimeout(frQTick,4000);}"
 			+ "function frQTick(){frPolling=false;var open=frQ().filter(function(x){return x.state==='Inbox'});if(!open.length)return;"
 			+ "Promise.all(open.map(function(x){return fetch('/fieldaction/'+x.id).then(function(r){return r.json()}).then(function(s){x.state=s.State||'Inbox';x.result=s.Result||'';x.reason=s.Reason||'';}).catch(function(){})}))"
-			+ ".then(function(){var cur=frQ();cur.forEach(function(c){open.forEach(function(o){if(o.id===c.id&&c.state==='Inbox'){c.state=o.state;c.result=o.result;c.reason=o.reason;if(o.state!=='Inbox')c.doneAt=Date.now();}})});"
-			+ "frQSave(cur);frQDraw();if(cur.some(function(x){return x.state==='Inbox'}))frQPoll();});}"
+			+ ".then(function(){var cur=frQ(),goTo=null;cur.forEach(function(c){open.forEach(function(o){if(o.id===c.id&&c.state==='Inbox'){c.state=o.state;c.result=o.result;c.reason=o.reason;if(o.state!=='Inbox')c.doneAt=Date.now();"
+			+ "if(c.go==='chat'&&o.state==='Done'&&frChatPage(o.result)){goTo=frChatPage(o.result);c.gone=true;}}})});"
+			+ "cur=cur.filter(function(c){return !c.gone});frQSave(cur);frQDraw();if(goTo){location.href=goTo;return;}if(cur.some(function(x){return x.state==='Inbox'}))frQPoll();});}"
 			+ "function frQDismiss(id){frQSave(frQ().filter(function(x){return x.id!==id}));frQDraw();return false;}"
 			+ "function frQRefresh(){frQSave(frQ().filter(function(x){return x.state!=='Done'}));location.reload();return false;}"
 			+ "function frQHide(){try{sessionStorage.setItem('frQHide',sessionStorage.getItem('frQHide')?'':'1')}catch(e){}frQDraw();return false;}"
@@ -101,7 +107,7 @@ public class FieldRecordPages {
 			+ "if(!q.length){p.style.display='none';frAreas();return;}p.style.display='';var hide=false;try{hide=!!sessionStorage.getItem('frQHide')}catch(e){}"
 			+ "var w=q.filter(function(x){return x.state==='Inbox'}).length,d=q.filter(function(x){return x.state==='Done'}).length;"
 			+ "var h='<div><b>'+(w?w+' waiting for the Async Cycle':'All done')+'</b>'+(d?' <button onclick=\"return frQRefresh()\">Refresh to see '+d+'</button>':'')+' <a href=\"#\" onclick=\"return frQHide()\">'+(hide?'show':'hide')+'</a></div>';"
-			+ "if(!hide)q.forEach(function(x){var u=x.go==='input'&&x.state==='Done'?frInputPage(x.result):null;"
+			+ "if(!hide)q.forEach(function(x){var u=x.state!=='Done'?null:x.go==='input'?frInputPage(x.result):x.go==='chat'?frChatPage(x.result):null;"
 			+ "h+='<div class=\"it\">'+(x.state==='Inbox'?'&#8987; ':x.state==='Done'?'&#10003; ':'&#10007; ')+frEsc(x.label)"
 			+ "+(x.state==='Done'&&x.result?' <span class=\"m\">'+frEsc(x.result)+'</span>':'')+(x.state==='Rejected'?' <span class=\"bad\">not done: '+frEsc(x.reason||'refused')+'</span>':'')"
 			+ "+(x.state==='Unknown'?' <span class=\"bad\">Annabelle lost it - send it again</span>':'')+(u?' <a href=\"'+u+'\">open</a>':'')"
@@ -122,6 +128,20 @@ public class FieldRecordPages {
 			+ "ids.forEach(function(i){var c=document.querySelector('[data-arrival=\"'+i+'\"]');if(c){c.classList.add('queued');var t=c.querySelector('.frTick');if(t)t.checked=false;}});if(window.frTickCount)frTickCount();"
 			+ "if(f&&action.Action==='createArea')f.reset();var dl=f&&f.closest('dialog');if(dl)setTimeout(function(){dl.close()},700);})"
 			+ ".catch(function(){[].forEach.call(btns,function(b){b.disabled=false});if(m)m.textContent='Could not reach the receiver.'});return false;}"
+			+ "function frChatPage(r){var x=/^(chat-[0-9a-f]{32})/.exec(r||'');return x?'/fieldrecords/chat/'+x[1]+'/':null;}"
+			// "Start a chat" on a plant's page (2026-12-05, FieldChats): a startChat action with the code; the queue opens the chat when it is done
+			+ "function frChatStart(id,name){var c=prompt('6-digit code to start a chat about '+name+' (it uses Claude API credits)');if(c===null)return false;c=c.trim();"
+			+ "if(!/^\\d{6}$/.test(c)){alert('That is not a 6-digit code.');return false;}var m=document.getElementById('frChatMsg');if(m)m.textContent='Sending...';"
+			+ "fetch('/fieldaction',{method:'POST',headers:{'X-Totp-Code':c,'Content-Type':'application/json'},body:JSON.stringify({Action:'startChat','Record Id':id})})"
+			+ ".then(function(r){return r.json()}).then(function(j){if(j.Status!=='Received'){if(m)m.textContent='Not sent: '+(j.Reason||j.Status);return;}"
+			+ "frQAdd(j['Action Id'],'Chat about '+name,'chat');if(m)m.textContent='Queued - the chat opens here after the next Async Cycle.';})"
+			+ ".catch(function(){if(m)m.textContent='Could not reach the receiver.'});return false;}"
+			// the photo overlay: a link around a photo opens it over the page; a click or Escape closes it
+			+ "function frLb(src){var d=document.createElement('div');d.id='frLb';d.innerHTML='<span class=\"x\">&times;</span><img alt=\"photo\">';d.querySelector('img').src=src;"
+			+ "d.onclick=function(){d.remove()};document.body.appendChild(d);}"
+			+ "document.addEventListener('click',function(e){var a=e.target.closest?e.target.closest('a'):null;if(!a||!a.querySelector('img')||!/\\.jpe?g$/i.test(a.pathname)||e.ctrlKey||e.metaKey||e.shiftKey)return;"
+			+ "e.preventDefault();frLb(a.href);});"
+			+ "document.addEventListener('keydown',function(e){var d=document.getElementById('frLb');if(d&&e.key==='Escape')d.remove();});"
 			+ "function frInputPage(r){var x=/^(in-[0-9a-f]{8})/.exec(r);return x?'/fieldrecords/inputs/'+x[1]+'/':null;}"
 			+ "function frPhoto(inputId,fileId,msgId){var code=frCode();if(!code)return false;var f=document.getElementById(fileId).files[0];var m=document.getElementById(msgId);"
 			+ "if(!f){alert('Take or choose a photo first.');return false;}if(m)m.textContent='Getting the photo ready...';"
@@ -234,6 +254,20 @@ public class FieldRecordPages {
 		}
 		if (path.equals("/analysis/log")) {
 			html(ex, 200, analysisLogPage());
+			return;
+		}
+		// a chat with Claude about a plant (2026-12-05, FieldChats): /chat/<chat id>/ and /chat/<chat id>/json
+		if (parts[0].equals("chat") && parts.length >= 2) {
+			JSONObject chat = FieldChats.read(settings, parts[1]);
+			if (chat == null) {
+				html(ex, 404, page("No such chat", "<nav><a href=\"/fieldrecords/\">Field Records</a></nav><p>There is no such chat.</p>"));
+			} else if (parts.length >= 3 && parts[2].equals("json")) {
+				json(ex, chatJson(chat).toString());
+			} else if (!path.endsWith("/")) {
+				redirect(ex, "/fieldrecords/chat/" + parts[1] + "/");
+			} else {
+				html(ex, 200, chatPage(chat));
+			}
 			return;
 		}
 		if (path.equals("/new-area")) {
@@ -431,7 +465,7 @@ public class FieldRecordPages {
 				+ " &middot; record since " + esc(r.optString("Created")) + "</p>"
 				+ "<p>" + lastIrrigationLabel(r) + "</p>"
 				+ editCard(r)
-				+ careBadges(r) + careDialog());
+				+ careBadges(r) + careDialog() + chatCard(r));
 		JSONArray visits = r.optJSONArray("Visits");
 		if (visits == null) visits = new JSONArray();
 		boolean any = false;
@@ -492,6 +526,81 @@ public class FieldRecordPages {
 		}
 		sb.append("<div id=\"frCareList\" class=\"msg\"></div></div>");
 		return page(r.optString("Plant"), sb.toString());
+	}
+
+	// "Chat with Claude" on a plant's page (2026-12-05): Start a chat, and its earlier chats.
+	private String chatCard(JSONObject r) throws IOException {
+		String id = r.optString("Record Id"), name = r.optString("Plant");
+		StringBuilder sb = new StringBuilder("<div class=\"card\"><h2>Chat with Claude</h2>");
+		if (!analysisOn()) {
+			sb.append("<div class=\"m\">Claude is off - turn it on in <a href=\"/fieldrecords/analysis\">Analysis</a>.</div>");
+		} else {
+			sb.append("<div class=\"m\">Ask Claude about ").append(esc(name)).append(". It is given this page as it is now: the readings, notes, analyses, care and the newest photos. "
+					+ "It needs the code once, and opens after the next Async Cycle.</div>")
+					.append("<div class=\"cb\"><button onclick=\"return frChatStart(").append(jsString(id)).append(",").append(jsString(name)).append(")\">Start a chat</button></div>")
+					.append("<div id=\"frChatMsg\" class=\"msg\"></div>");
+		}
+		List<JSONObject> chats = FieldChats.forRecord(settings, id);
+		for (int i = 0; i < chats.size() && i < 5; i++) {
+			JSONObject c = chats.get(i);
+			JSONArray m = c.optJSONArray("Messages");
+			String first = m != null && m.length() > 0 ? m.getJSONObject(0).optString("Text") : "";
+			int n = FieldChats.questions(c);
+			sb.append("<div style=\"margin:4px 0\"><a href=\"/fieldrecords/chat/").append(enc(c.optString("Chat Id"))).append("/\">").append(esc(c.optString("Created"))).append("</a> <span class=\"m\">")
+					.append(n).append(n == 1 ? " question" : " questions").append(FieldChats.open(c) ? "" : ", closed")
+					.append(first.isEmpty() ? "" : " - " + esc(first.length() > 80 ? first.substring(0, 80) + "..." : first)).append("</span></div>");
+		}
+		return sb.append("</div>").toString();
+	}
+
+	// What the chat page polls: everything but the record snapshot.
+	private static JSONObject chatJson(JSONObject chat) {
+		JSONObject j = new JSONObject(chat.toString());
+		j.remove("Context");
+		j.put("Open", FieldChats.open(chat));
+		return j;
+	}
+
+	// One chat (2026-12-05): its messages, what Claude was given, and the question box while it is open. Questions go
+	// to POST /fieldchat/<chat id> (FieldRecordChat); the page polls /json until the answer is in.
+	private String chatPage(JSONObject chat) throws IOException {
+		String rid = chat.optString("Record Id"), cid = chat.optString("Chat Id");
+		StringBuilder sb = new StringBuilder("<nav><a href=\"/fieldrecords/\">Field Records</a> &rsaquo; <a href=\"/fieldrecords/")
+				.append(enc(rid)).append("/\">").append(esc(chat.optString("Plant"))).append("</a></nav>")
+				.append("<h1>Chat about ").append(esc(chat.optString("Plant"))).append("</h1>")
+				.append("<p class=\"m\">Started ").append(esc(chat.optString("Created"))).append(" &middot; open for ").append(FieldChats.OPEN_FOR_MS / 3600000)
+				.append(" hours or ").append(FieldChats.MAX_QUESTIONS).append(" questions</p>");
+		sb.append("<details class=\"card\"><summary>What Claude was given</summary>");
+		JSONArray photos = chat.optJSONArray("Photos");
+		if (photos != null && photos.length() > 0) {
+			sb.append("<div class=\"ph\">");
+			for (int i = 0; i < photos.length(); i++) {
+				String href = "/fieldrecords/" + enc(rid) + "/" + enc(photos.getJSONObject(i).optString("File"));
+				sb.append("<a href=\"").append(href).append("\"><img loading=\"lazy\" src=\"").append(href).append("\" alt=\"photo\"></a>");
+			}
+			sb.append("</div>");
+		}
+		sb.append("<div class=\"note m\">").append(esc(chat.optString("Context"))).append("</div></details>");
+		sb.append("<div id=\"frChat\"></div><div id=\"frChatWait\" class=\"m\" hidden>Claude is thinking...</div>")
+				.append("<form id=\"frChatBox\" onsubmit=\"return frChatAsk()\" style=\"display:block\"><textarea name=\"q\" rows=\"3\" maxlength=\"").append(FieldChats.MAX_QUESTION_CHARS)
+				.append("\" placeholder=\"Ask about ").append(esc(chat.optString("Plant"))).append("...\"></textarea><div class=\"cb\"><button>Send</button></div></form>")
+				.append("<div id=\"frChatErr\" class=\"msg\"></div>");
+		sb.append("<script>var frCid=").append(JSONObject.quote(cid)).append(";")
+				.append("function frMd(t){return frEsc(t).replace(/\\*\\*([^*\\n]+)\\*\\*/g,'<b>$1</b>').replace(/^#+ +(.*)$/gm,'<b>$1</b>');}")
+				.append("function frChatDraw(c){var h='';(c.Messages||[]).forEach(function(m){if(m.Role==='user')h+='<div class=\"chm u'+(m.Failed?' f':'')+'\">'+frEsc(m.Text)+'</div>'")
+				.append("+(m.Failed?'<div class=\"msg\">Not answered: '+frEsc(m.Error||'failed')+'</div>':'');else h+='<div class=\"chm a\">'+frMd(m.Text)+'</div>'")
+				.append("+'<div class=\"m\">'+frEsc(m.Model||'')+(m['Cost USD']?' &middot; about $'+frEsc(m['Cost USD']):'')+'</div>';});")
+				.append("if(!(c.Messages||[]).length)h='<div class=\"m\">Ask your first question below.</div>';document.getElementById('frChat').innerHTML=h;")
+				.append("document.getElementById('frChatWait').hidden=!c.Pending;var f=document.getElementById('frChatBox');")
+				.append("if(!c.Open){f.hidden=true;document.getElementById('frChatErr').textContent='This chat is closed - start a new one from the plant page.';}")
+				.append("[].forEach.call(f.querySelectorAll('textarea,button'),function(e){e.disabled=!!c.Pending});if(c.Pending)setTimeout(frChatLoad,3000);}")
+				.append("function frChatLoad(){fetch('json').then(function(r){return r.json()}).then(function(c){var was=document.getElementById('frChatWait').hidden;frChatDraw(c);")
+				.append("if(!c.Pending&&!was)window.scrollTo(0,document.body.scrollHeight);}).catch(function(){setTimeout(frChatLoad,5000)});}")
+				.append("function frChatAsk(){var f=document.getElementById('frChatBox'),q=f.q.value.trim(),e=document.getElementById('frChatErr');if(!q)return false;e.textContent='';")
+				.append("fetch('/fieldchat/'+frCid,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({Text:q})}).then(function(r){return r.json()})")
+				.append(".then(function(j){if(j.Status!=='Thinking'){e.textContent=j.Reason||j.Status;return;}f.q.value='';frChatLoad();}).catch(function(){e.textContent='Could not reach Annabelle.'});return false;}")
+				.append("document.addEventListener('DOMContentLoaded',frChatLoad);</script>");
+		return page("Chat - " + chat.optString("Plant"), sb.toString());
 	}
 
 	// Analysis (2026-11-27): paste the Anthropic API key, pick model and effort, on/off - a setAnalysis action. The
