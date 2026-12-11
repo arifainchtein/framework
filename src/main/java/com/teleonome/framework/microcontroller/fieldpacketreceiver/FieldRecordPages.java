@@ -87,7 +87,7 @@ public class FieldRecordPages {
 			+ "return v;}"
 			+ "function frLabel(a){var n=a.Name||'';switch(a.Action){case 'createArea':return 'Make area '+n;case 'renameArea':return 'Rename area '+n+' to '+(a['New Name']||'');case 'deleteArea':return 'Delete area '+n;"
 			+ "case 'fileArrival':return n?'File '+n+' as new'+(a.Area?' in '+a.Area:''):'File a visit';case 'fileArrivals':return 'File '+(a.Arrivals||[]).length+' visits as new'+(a.Area?' in '+a.Area:'');"
-			+ "case 'discardArrival':return 'Discard a visit';case 'addCare':var t=document.getElementById('frCareT');return t?t.textContent:a.Kind;case 'setAnalysis':return 'Analysis settings';"
+			+ "case 'discardArrival':return 'Discard a visit';case 'addCare':case 'careArea':var t=document.getElementById('frCareT');return t?t.textContent:a.Kind;case 'setAnalysis':return 'Analysis settings';"
 			+ "case 'moveSubject':return 'Move to '+(a.Area||'no area');case 'renameSubject':return 'Rename to '+(a.Name||'');case 'setSize':return 'Size '+(a.Size||'');case 'startChat':return 'Start a chat';default:return a.Action;}}"
 			+ "function frQ(){try{return JSON.parse(localStorage.getItem('frQueue')||'[]')}catch(e){return []}}"
 			+ "function frQSave(q){try{localStorage.setItem('frQueue',JSON.stringify(q))}catch(e){}}"
@@ -155,15 +155,17 @@ public class FieldRecordPages {
 			+ "document.addEventListener('DOMContentLoaded',function(){['frCode','frCode2'].forEach(function(i){var c=document.getElementById(i);if(c){c.value='';c.addEventListener('input',function(){window.frCodeAt=Date.now()})}});frQDraw();frQPoll();});"
 			// the Irrigate / Fertilize popup (careDialog)
 			+ "function frPad(n){return(n<10?'0':'')+n}"
-			+ "function frCare(kind,id,name,litres){var d=document.getElementById('frCareD');if(!d)return;var f=d.querySelector('form');f.dataset.kind=kind;f.dataset.id=id;"
+			+ "function frCare(kind,id,name,litres){var d=document.getElementById('frCareD');if(!d)return;var f=d.querySelector('form');f.dataset.kind=kind;f.dataset.id=id;f.dataset.area='';"
 			+ "document.getElementById('frCareT').textContent=(kind==='Irrigated'?'Irrigate ':'Fertilize ')+name;"
 			+ "d.querySelectorAll('.irr').forEach(function(e){e.style.display=kind==='Irrigated'?'':'none'});d.querySelectorAll('.fer').forEach(function(e){e.style.display=kind==='Irrigated'?'none':''});"
 			+ "f.litres.value=litres||'';f.note.value='';document.getElementById('frRows').innerHTML='';frRow();var t=new Date();"
 			+ "f.time.value=t.getFullYear()+'-'+frPad(t.getMonth()+1)+'-'+frPad(t.getDate())+'T'+frPad(t.getHours())+':'+frPad(t.getMinutes());"
 			+ "document.getElementById('frCareMsg').textContent='';d.showModal();return false;}"
+			// the same popup for every plant and bed in an area at once (2026-12-11, Ari: "I just irrigated 20 L on every tree")
+			+ "function frCareArea(kind,area,n){frCare(kind,'',area+' - all '+n,null);document.getElementById('frCareD').querySelector('form').dataset.area=area;return false;}"
 			+ "function frRow(){var r=document.getElementById('frRowT').content.firstElementChild.cloneNode(true);var i=r.querySelector('.in'),u=r.querySelector('.un');"
 			+ "i.onchange=function(){var o=i.options[i.selectedIndex];if(o&&o.dataset.unit)u.value=o.dataset.unit};i.onchange();document.getElementById('frRows').appendChild(r);return false;}"
-			+ "function frCareSend(f){var a={Action:'addCare','Record Id':f.dataset.id,Kind:f.dataset.kind,Time:f.time.value,Note:f.note.value};"
+			+ "function frCareSend(f){var a=f.dataset.area?{Action:'careArea',Area:f.dataset.area}:{Action:'addCare','Record Id':f.dataset.id};a.Kind=f.dataset.kind;a.Time=f.time.value;a.Note=f.note.value;"
 			+ "if(a.Kind==='Irrigated'){a.Litres=parseFloat(f.litres.value);if(!(a.Litres>0)){alert('How many litres?');return false;}}"
 			+ "else{a.Inputs=[];var bad=false;document.querySelectorAll('#frRows .row').forEach(function(r){var i=r.querySelector('.in').value,n=parseFloat(r.querySelector('.amt').value);"
 			+ "if(!i)return;if(!(n>0)){bad=true;return;}a.Inputs.push({'Input Id':i,Amount:n,Unit:r.querySelector('.un').value})});"
@@ -354,7 +356,15 @@ public class FieldRecordPages {
 			sb.append(subjectCard(r));
 			n++;
 		}
-		if (n > 0) sb.append(careDialog());
+		if (n > 0) {
+			// whole-area care (2026-12-11): one action, an entry on every plant and bed here, all or nothing
+			String aj = jsString(area);
+			sb.append("<div class=\"card\"><h2>Every ").append(n == 1 ? "plant" : n + " plants and beds").append(" in ").append(esc(area)).append("</h2><div class=\"cb\">")
+					.append("<button class=\"cbad irr\" onclick=\"return frCareArea('Irrigated',").append(aj).append(",").append(n).append(")\">Irrigate all</button>")
+					.append("<button class=\"cbad\" onclick=\"return frCareArea('Fertilized',").append(aj).append(",").append(n).append(")\">Fertilize all</button>")
+					.append("</div><div class=\"m\">The same litres (or fertilizer) recorded on each one.</div></div>");
+			sb.append(careDialog());
+		}
 		if (n == 0) sb.append("<p class=\"m\">No plants or beds here yet. File one from <a href=\"/fieldrecords/arrivals/\">Arrivals</a>, or Move one here from its page.</p>");
 		String a = jsString(area);
 		sb.append("<div class=\"card\"><h2>Change this area</h2>").append(CODE_BOX)

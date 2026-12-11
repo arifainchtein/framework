@@ -359,6 +359,25 @@ public class FieldSubjects {
 		}
 	}
 
+	// The same care on every plant and bed in an area (2026-12-11, Ari: "I just irrigated 20 L on every tree in the
+	// area"): a care round with one entry each, so it is all or nothing and every entry shares one "Round Id".
+	public static String careArea(FieldPacketSettings s, String area, JSONObject a) throws IOException, FieldPacketException {
+		if (area == null || area.isEmpty() || !areaExists(s, area)) throw new FieldPacketException("no area " + area);
+		JSONArray entries = new JSONArray();
+		for (JSONObject r : subjects(s)) {
+			if (!area.equals(r.optString("Area"))) continue;
+			JSONObject e = new JSONObject(a.toString());
+			e.remove("Action");
+			e.remove("Area");
+			e.put("Record Id", r.optString("Record Id"));
+			e.put("Name", r.optString("Plant"));
+			entries.put(e);
+		}
+		if (entries.length() == 0) throw new FieldPacketException("area " + area + " has no plants or beds");
+		String roundId = "area-" + String.format("%08x", new java.security.SecureRandom().nextInt());
+		return area + ", " + addCareRound(s, roundId, entries);
+	}
+
 	public static void deleteCare(FieldPacketSettings s, String recordId, String careId) throws IOException, FieldPacketException {
 		synchronized (FieldPacketStore.RECORD_LOCK) {
 			File f = recordFile(s, recordId);

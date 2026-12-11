@@ -34,13 +34,15 @@ import org.json.JSONObject;
  *   {"Action": "saveInput",      "Input Id", "Kind", "Name", "Brand", "Form", "Unit", "NPK", "Nutrients",
  *                                "Label Rate", "Description"}  checked by the farmer: Ready
  *   {"Action": "deleteInput",    "Input Id"}                   kept in inputs-deleted/
+ *   {"Action": "careArea",       "Area", "Kind", "Litres" | "Inputs", "Time", "Note"}   the same care on every plant
+ *                                and bed in the area (2026-12-11), one round, all or nothing
  *   {"Action": "startChat",      "Record Id"}                  a chat with Claude about it (FieldChats, 2026-12-05);
  *                                the result starts with the chat id, and the page opens the chat
  */
 public class FieldRecordActions {
 
 	public static final String[] ACTIONS = { "createArea", "renameArea", "deleteArea", "fileArrival", "discardArrival", "moveSubject", "deleteSubject", "setAnalysis", "addCredit", "setBalance",
-			"addInput", "addInputPhoto", "identifyInput", "saveInput", "deleteInput", "addCare", "deleteCare", "setSize", "fileArrivals", "renameSubject", "startChat" };
+			"addInput", "addInputPhoto", "identifyInput", "saveInput", "deleteInput", "addCare", "deleteCare", "setSize", "fileArrivals", "renameSubject", "startChat", "careArea" };
 	// the photo an input action brought, in the inbox beside it (FieldPacketListener.handleInputPhoto)
 	public static final String PHOTO_PATTERN = "act-[0-9a-f-]{36}\\.jpg";
 	public static final String KEY_FILE = "anthropic.key";
@@ -138,6 +140,8 @@ public class FieldRecordActions {
 			return a.optString("Input Id") + ": deleted (kept in inputs-deleted/)";
 		case "addCare":
 			return FieldSubjects.addCare(s, a.optString("Record Id"), a);
+		case "careArea":
+			return FieldSubjects.careArea(s, a.optString("Area"), a);
 		case "deleteCare":
 			FieldSubjects.deleteCare(s, a.optString("Record Id"), a.optString("Care Id"));
 			return a.optString("Record Id") + ": entry deleted";

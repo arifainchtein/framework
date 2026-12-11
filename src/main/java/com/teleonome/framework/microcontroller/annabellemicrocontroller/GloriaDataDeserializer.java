@@ -164,6 +164,15 @@ public class GloriaDataDeserializer extends AnnabelleDeserializer {
 		if (batteryTemperature > -100 && batteryTemperature < 150) {
 			p.put(DenomeUtils.buildDeneWordJSONObject("Battery Temperature", "" + batteryTemperature, "C", TeleonomeConstants.DATATYPE_DOUBLE, true));
 		}
+		// Battery over-temperature alarm (2026-12-10, tokens 35 and 36). Only when both are numbers, as for token 37: an
+		// older Annabelle's line can have "sentby:" / "routes:" there instead. Battery Alarm Temperature 0 = the alarm is off.
+		if (tokens.length > 36 && tokens[35].trim().matches("[01]") && tokens[36].trim().matches("-?\\d+(\\.\\d+)?")) {
+			boolean batteryHot = n(tokens, 35) == 1;
+			double batteryAlarmC = d(tokens, 36);
+			p.put(DenomeUtils.buildDeneWordJSONObject("Battery Too Hot", "" + batteryHot, null, TeleonomeConstants.DATATYPE_BOOLEAN, true));
+			p.put(DenomeUtils.buildDeneWordJSONObject("Battery Alarm Temperature", "" + batteryAlarmC, "C", TeleonomeConstants.DATATYPE_DOUBLE, true));
+			if (batteryHot) logger.warn("GloriaDataDeserializer: BATTERY TOO HOT on " + deviceName + ": " + batteryTemperature + " C, alarm at " + batteryAlarmC + " C");
+		}
 		p.put(DenomeUtils.buildDeneWordJSONObject("Relay Status", "" + (relay == 1), null, TeleonomeConstants.DATATYPE_BOOLEAN, true));
 		p.put(DenomeUtils.buildDeneWordJSONObject("Operating Status", "" + operatingStatus, null, TeleonomeConstants.DATATYPE_INTEGER, true));
 		p.put(DenomeUtils.buildDeneWordJSONObject("Sleep Time", "" + sleepTime, "s", TeleonomeConstants.DATATYPE_INTEGER, true));
