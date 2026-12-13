@@ -16,7 +16,9 @@ import org.json.JSONObject;
  *   {"Action": "fileArrival",    "Arrival Id", "Record Id"}    into an existing plant or bed, or
  *   {"Action": "fileArrival",    "Arrival Id", "Name", "Type": "Plant"|"Bed", "Area"}   into a new one
  *   {"Action": "fileArrivals",   "Arrivals": [{"Arrival Id", "Name"}], "Type", "Area", "Create Area"?}   several, each
- *                                into a new one, in one area (made first if "Create Area"); all or nothing
+ *                                into a new one, in one area (made first if "Create Area"); all or nothing.
+ *                                An entry {"Arrival Id", "Record Id"} goes into that existing plant or bed, and a Name
+ *                                Annabelle already has goes into that one: never a duplicate (2026-12-14)
  *   {"Action": "discardArrival", "Arrival Id"}                 kept in discarded/, not deleted
  *   {"Action": "moveSubject",    "Record Id", "Area"}          "" = no area
  *   {"Action": "renameSubject",  "Record Id", "Name"}          only the name shown; the id, visits and care stay

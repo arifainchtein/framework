@@ -456,7 +456,11 @@ public class FieldSubjects {
 		synchronized (FieldPacketStore.RECORD_LOCK) {
 			File d = arrivalDir(s, arrivalId);
 			if (d == null) throw new FieldPacketException("no arrival " + arrivalId + " (already filed?)");
-			if (recordId == null || recordId.isEmpty()) recordId = createSubject(s, name, type, area);
+			if (recordId == null || recordId.isEmpty()) {
+				// never a duplicate (2026-12-14, Ari): "File as new" with a name Annabelle already has goes into that one
+				String known = FieldPacketStore.recordId(name == null ? "" : name.trim());
+				recordId = !known.isEmpty() && recordFile(s, known) != null ? known : createSubject(s, name, type, area);
+			}
 			else if (recordFile(s, recordId) == null) throw new FieldPacketException("no plant or bed " + recordId);
 			JSONObject a = readJson(new File(d, ARRIVAL_FILE));
 			addVisit(s, recordId, a.getJSONObject("Visit"), d);
@@ -468,36 +472,60 @@ public class FieldSubjects {
 	// "File all as new" (2026-12-04): several arrivals, each into a new plant or bed of its own name, all in one area -
 	// made here first when createArea (the area typed on the Arrivals page). All checked before anything is filed:
 	// arrivals: [{"Arrival Id", "Name"}]. Returns e.g. "Area Kiwis made; 3 filed: Female Kiwi West, ...".
+	// An entry with a "Record Id" (2026-12-14) is filed into that existing plant or bed instead (Name, Type, Area unused).
 	public static String fileArrivals(FieldPacketSettings s, JSONArray arrivals, String type, String area, boolean createArea) throws IOException, FieldPacketException {
 		if (arrivals == null || arrivals.length() == 0) throw new FieldPacketException("no visits ticked");
 		area = area == null ? "" : area.trim();
 		synchronized (FieldPacketStore.RECORD_LOCK) {
 			List<String[]> todo = new ArrayList<String[]>();
-			java.util.Set<String> seen = new java.util.HashSet<String>();
 			for (int i = 0; i < arrivals.length(); i++) {
 				JSONObject x = arrivals.optJSONObject(i);
 				if (x == null) continue;
-				String id = x.optString("Arrival Id"), name = x.optString("Name").trim();
+				String id = x.optString("Arrival Id"), name = x.optString("Name").trim(), into = x.optString("Record Id", "").trim();
 				if (arrivalDir(s, id) == null) throw new FieldPacketException("no arrival " + id + " (already filed?)");
+				if (!into.isEmpty()) {
+					// into an existing plant or bed (2026-12-14: new soil samples of plants Annabelle already has)
+					File rf = recordFile(s, into);
+					if (rf == null) throw new FieldPacketException("no plant or bed " + into);
+					todo.add(new String[] { id, readJson(rf).optString("Plant", into), into });
+					continue;
+				}
 				if (name.isEmpty()) throw new FieldPacketException("a ticked visit has no name");
-				if (!seen.add(FieldPacketStore.recordId(name))) throw new FieldPacketException("two ticked visits are both called " + name);
-				todo.add(new String[] { id, name });
+				// never a duplicate (2026-12-14, Ari): a name Annabelle already has goes into that plant or bed, not a new "_2"
+				String known = FieldPacketStore.recordId(name);
+				if (recordFile(s, known) != null) { todo.add(new String[] { id, readJson(recordFile(s, known)).optString("Plant", name), known }); continue; }
+				todo.add(new String[] { id, name, null });
 			}
+			boolean anyNew = false;
+			for (String[] t : todo) if (t[2] == null) anyNew = true;
+			if (!anyNew) area = "";
 			boolean made = false;
 			if (!area.isEmpty() && !areaExists(s, area)) {
 				if (!createArea) throw new FieldPacketException("no area " + area);
 				createArea(s, area);
 				made = true;
 			}
-			StringBuilder names = new StringBuilder();
+			StringBuilder newNames = new StringBuilder(), oldNames = new StringBuilder();
+			// two ticked visits with the same new name are two visits of one new plant
+			java.util.Map<String, String> madeNow = new java.util.HashMap<String, String>();
 			for (String[] t : todo) {
 				File d = arrivalDir(s, t[0]);
-				String recordId = createSubject(s, t[1], type, area);
+				String recordId = t[2];
+				if (recordId == null) {
+					recordId = madeNow.get(FieldPacketStore.recordId(t[1]));
+					if (recordId == null) {
+						recordId = createSubject(s, t[1], type, area);
+						madeNow.put(FieldPacketStore.recordId(t[1]), recordId);
+					}
+				}
 				addVisit(s, recordId, readJson(new File(d, ARRIVAL_FILE)).getJSONObject("Visit"), d);
 				deleteDir(d);
-				names.append(names.length() == 0 ? "" : ", ").append(t[1]);
+				StringBuilder list = t[2] != null ? oldNames : newNames;
+				if (list.indexOf(t[1]) < 0) list.append(list.length() == 0 ? "" : ", ").append(t[1]);
 			}
-			return (made ? "Area " + area + " made; " : "") + todo.size() + " filed" + (area.isEmpty() ? "" : " into " + area) + ": " + names;
+			return (made ? "Area " + area + " made; " : "") + todo.size() + " filed"
+					+ (oldNames.length() == 0 ? "" : "; into existing: " + oldNames)
+					+ (newNames.length() == 0 ? "" : "; new" + (area.isEmpty() ? "" : " in " + area) + ": " + newNames);
 		}
 	}
 

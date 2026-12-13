@@ -6,6 +6,7 @@ import java.io.OutputStream;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.ArrayList;
 import java.util.List;
 
 import org.json.JSONArray;
@@ -86,7 +87,7 @@ public class FieldRecordPages {
 			+ "if(window.frCodeAt&&Date.now()-window.frCodeAt>720000){alert('That code was typed more than 12 minutes ago - Annabelle would refuse it. Type the code showing now.');[c,d].forEach(function(e){if(e)e.value=''});if(box)box.focus();return null;}"
 			+ "return v;}"
 			+ "function frLabel(a){var n=a.Name||'';switch(a.Action){case 'createArea':return 'Make area '+n;case 'renameArea':return 'Rename area '+n+' to '+(a['New Name']||'');case 'deleteArea':return 'Delete area '+n;"
-			+ "case 'fileArrival':return n?'File '+n+' as new'+(a.Area?' in '+a.Area:''):'File a visit';case 'fileArrivals':return 'File '+(a.Arrivals||[]).length+' visits as new'+(a.Area?' in '+a.Area:'');"
+			+ "case 'fileArrival':return n?'File '+n+' as new'+(a.Area?' in '+a.Area:''):'File a visit';case 'fileArrivals':return 'File '+(a.Arrivals||[]).length+' visits';"
 			+ "case 'discardArrival':return 'Discard a visit';case 'addCare':case 'careArea':var t=document.getElementById('frCareT');return t?t.textContent:a.Kind;case 'setAnalysis':return 'Analysis settings';"
 			+ "case 'moveSubject':return 'Move to '+(a.Area||'no area');case 'renameSubject':return 'Rename to '+(a.Name||'');case 'setSize':return 'Size '+(a.Size||'');case 'startChat':return 'Start a chat';default:return a.Action;}}"
 			+ "function frQ(){try{return JSON.parse(localStorage.getItem('frQueue')||'[]')}catch(e){return []}}"
@@ -350,21 +351,20 @@ public class FieldRecordPages {
 	private String areaPage(String area) throws IOException {
 		if (!FieldSubjects.areaExists(settings, area)) return page("No such area", "<nav><a href=\"/fieldrecords/\">Field Records</a></nav><p>There is no area " + esc(area) + ".</p>");
 		StringBuilder sb = new StringBuilder("<nav><a href=\"/fieldrecords/\">Field Records</a></nav>" + titleBar(esc(area), "area/" + area + "/", area));
-		int n = 0;
-		for (JSONObject r : FieldSubjects.subjects(settings)) {
-			if (!area.equals(r.optString("Area"))) continue;
-			sb.append(subjectCard(r));
-			n++;
-		}
+		List<JSONObject> here = new ArrayList<JSONObject>();
+		for (JSONObject r : FieldSubjects.subjects(settings)) if (area.equals(r.optString("Area"))) here.add(r);
+		int n = here.size();
 		if (n > 0) {
-			// whole-area care (2026-12-11): one action, an entry on every plant and bed here, all or nothing
+			// whole-area care (2026-12-11): one action, an entry on every plant and bed here, all or nothing;
+			// at the top of the page (2026-12-14, Ari: at the bottom it was lost below the plant cards)
 			String aj = jsString(area);
 			sb.append("<div class=\"card\"><h2>Every ").append(n == 1 ? "plant" : n + " plants and beds").append(" in ").append(esc(area)).append("</h2><div class=\"cb\">")
 					.append("<button class=\"cbad irr\" onclick=\"return frCareArea('Irrigated',").append(aj).append(",").append(n).append(")\">Irrigate all</button>")
 					.append("<button class=\"cbad\" onclick=\"return frCareArea('Fertilized',").append(aj).append(",").append(n).append(")\">Fertilize all</button>")
 					.append("</div><div class=\"m\">The same litres (or fertilizer) recorded on each one.</div></div>");
-			sb.append(careDialog());
 		}
+		for (JSONObject r : here) sb.append(subjectCard(r));
+		if (n > 0) sb.append(careDialog());
 		if (n == 0) sb.append("<p class=\"m\">No plants or beds here yet. File one from <a href=\"/fieldrecords/arrivals/\">Arrivals</a>, or Move one here from its page.</p>");
 		String a = jsString(area);
 		sb.append("<div class=\"card\"><h2>Change this area</h2>").append(CODE_BOX)
@@ -386,19 +386,25 @@ public class FieldRecordPages {
 			String a = areas.getJSONObject(i).optString("Name");
 			areaOpts.append("<option value=\"").append(esc(a)).append("\">").append(esc(a)).append("</option>");
 		}
-		sb.append("<div class=\"card\"><h2>File several as new</h2><div class=\"m\">Tick the visits below. Each becomes a new plant or bed with the name"
-				+ " in its own box below - fix a name there first.</div>")
+		// one button for all ticked visits (2026-12-14, Ari: "new plants are ok, I just don't want duplicates"): a visit whose
+		// "An existing plant or bed..." box has a plant goes into it; the rest become new ones (a name Annabelle already has,
+		// or two ticked with one name, go into the same plant - FieldSubjects.fileArrivals)
+		sb.append("<div class=\"card\"><h2>File several at once</h2><div class=\"m\">Tick the visits below "
+				+ "(<a href=\"#\" onclick=\"return frTickAll(true)\">tick all</a> &middot; <a href=\"#\" onclick=\"return frTickAll(false)\">untick all</a>)."
+				+ " A visit with a plant chosen in its \"An existing plant or bed...\" box goes into that plant. The others become new plants or beds"
+				+ " with the name in their own box, of the type and area chosen here. No duplicates: a name that already exists goes into that plant.</div>")
 				.append("<form onsubmit=\"return frFileAll(this)\"><select name=\"t\"><option>Plant</option><option>Bed</option></select>")
 				.append("<select class=\"frArea\" name=\"a\" onchange=\"this.form.na.style.display=this.value==='__new'?'':'none'\">").append(areaOpts)
 				.append("<option value=\"__new\">New area...</option></select>")
 				.append("<input name=\"na\" placeholder=\"New area name\" maxlength=\"40\" style=\"display:none\">")
-				.append("<button>File ticked as new (<span id=\"frTickN\">0</span>)</button>")
-				.append("<a href=\"#\" onclick=\"document.querySelectorAll('.card:not(.queued) .frTick').forEach(function(t){t.checked=true});frTickCount();return false\">tick all</a></form>")
+				.append("<button>File ticked (<span class=\"frTickN\">0</span>)</button></form>")
 				.append("<div id=\"frAll\" class=\"msg\"></div></div>")
-				.append("<script>function frTickCount(){var n=document.getElementById('frTickN');if(n)n.textContent=document.querySelectorAll('.frTick:checked').length;}"
+				.append("<script>function frTickCount(){var k=document.querySelectorAll('.frTick:checked').length;document.querySelectorAll('.frTickN').forEach(function(n){n.textContent=k});}"
+						+ "function frTickAll(on){document.querySelectorAll(on?'.card:not(.queued) .frTick':'.frTick').forEach(function(t){t.checked=on});frTickCount();return false;}"
 						+ "document.addEventListener('change',function(e){if(e.target.classList.contains('frTick'))frTickCount();});"
 						+ "function frFileAll(f){var list=[],bad=null;document.querySelectorAll('.frTick:checked').forEach(function(t){var c=t.closest('[data-arrival]');"
-						+ "var n=c.querySelector('input[name=n]').value.trim();if(!n)bad='A ticked visit has no name.';list.push({'Arrival Id':c.dataset.arrival,Name:n});});"
+						+ "var n=c.querySelector('input[name=n]').value.trim(),r=c.querySelector('select[name=r]').value;if(r){list.push({'Arrival Id':c.dataset.arrival,'Record Id':r});return;}"
+						+ "if(!n)bad='A ticked visit has no name.';list.push({'Arrival Id':c.dataset.arrival,Name:n});});"
 						+ "if(bad){alert(bad);return false;}if(!list.length){alert('Tick the visits to file first.');return false;}"
 						+ "var o=f.a.options[f.a.selectedIndex],isNew=f.a.value==='__new',area=isNew?f.na.value.trim():f.a.value;"
 						+ "if(isNew&&!area){alert('Type the new area name.');return false;}"
