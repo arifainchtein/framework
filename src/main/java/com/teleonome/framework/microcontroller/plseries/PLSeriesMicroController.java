@@ -65,6 +65,7 @@ public class PLSeriesMicroController extends MicroController {
 					logger.debug("about to create the reader and the writed");
 					
 					aPLSeriesReader = new PLSeriesReader(new StringReader(dataString), serialPortInputStream,serialPortOutputStream, SYSTEM_VOLTAGE);
+				aPLSeriesReader.setSerialPort(serialPort);
 					aPlSeriesWriter = new PLSeriesWriter(sw, aPLSeriesReader) ;
 			        
 					 
@@ -216,6 +217,7 @@ public class PLSeriesMicroController extends MicroController {
 			public BufferedWriter getWriter() throws IOException {
 				// TODO Auto-generated method stub
 				aPLSeriesReader = new PLSeriesReader(new StringReader(dataString), serialPortInputStream,serialPortOutputStream, SYSTEM_VOLTAGE);
+				aPLSeriesReader.setSerialPort(serialPort);
 				
 				aPlSeriesWriter = new PLSeriesWriter(sw, aPLSeriesReader) ;
 		        

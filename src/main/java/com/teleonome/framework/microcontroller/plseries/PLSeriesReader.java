@@ -22,6 +22,7 @@ import org.json.JSONArray;
 
 import com.teleonome.framework.exception.SerialPortCommunicationException;
 import com.teleonome.framework.utils.Utils;
+import com.fazecast.jSerialComm.SerialPort;
 
 
 
@@ -52,6 +53,8 @@ public class PLSeriesReader extends BufferedReader {
 	private String currentCommand="";
 	private boolean asyncMode=false;
 	private boolean readerReady=true;
+	// set by PLSeriesMicroController so a bad reply can discard stale bytes on the port
+	private SerialPort serialPort=null;
 	
 	public PLSeriesReader(Reader in,InputStream io,OutputStream oo, int sv) {
 		super(in);
@@ -67,6 +70,31 @@ public class PLSeriesReader extends BufferedReader {
 		
 	}
 	
+	public void setSerialPort(SerialPort p) {
+		serialPort=p;
+	}
+
+	/**
+	 * Every PL command is answered with exactly 2 bytes and every read takes exactly 2,
+	 * so one stray byte (a late reply, line noise, a reply after a timed-out read) shifts
+	 * every later read by one byte: the C8 lands in the second position, every value
+	 * fails the C8 check, all retries fail too and the value goes out as -1, pulse after
+	 * pulse, until Hypothalamus restarts. Discarding whatever is waiting on the port puts
+	 * the next command back in step. Only called once per data read and after a bad
+	 * reply, so the healthy path adds one native call per pulse.
+	 */
+	private void discardStaleInput(String reason) {
+		if(serialPort==null)return;
+		try {
+			// give a late reply time to arrive so it is discarded too
+			Thread.sleep(150);
+		} catch (InterruptedException e) {
+			logger.info(Utils.getStringException(e));
+		}
+		boolean ok = serialPort.flushIOBuffers();
+		logger.info("PLA-discarding stale serial input, reason=" + reason + " ok=" + ok);
+	}
+
 	public void setAsyncMode(boolean b) {
 		asyncMode=b;
 	}
@@ -81,6 +109,7 @@ public class PLSeriesReader extends BufferedReader {
 			currentCommand="";
 			return "Ok-PulseFinished";
 		}else if(currentCommand.startsWith("GetSensorData") || currentCommand.startsWith("AsyncData")) {
+			discardStaleInput("start of data read");
 			int currentRetries=0;
 			double currentLoad=0;
 			boolean keepGoing=true;
@@ -93,6 +122,7 @@ public class PLSeriesReader extends BufferedReader {
 				}else {
 					//
 					// bad data try again
+					discardStaleInput("bad currentLoad reply");
 					currentRetries++;
 					if(currentRetries<NUMBER_OF_RETRIES) {
 						keepGoing=true;
@@ -124,6 +154,7 @@ public class PLSeriesReader extends BufferedReader {
 				}else {
 					//
 					// bad data try again
+					discardStaleInput("bad batteryVoltage reply");
 					currentRetries++;
 					if(currentRetries<NUMBER_OF_RETRIES) {
 						keepGoing=true;
@@ -154,6 +185,7 @@ public class PLSeriesReader extends BufferedReader {
 				}else {
 					//
 					// bad data try again
+					discardStaleInput("bad batteryState reply");
 					currentRetries++;
 					if(currentRetries<NUMBER_OF_RETRIES) {
 						keepGoing=true;
@@ -185,6 +217,7 @@ public class PLSeriesReader extends BufferedReader {
 				}else {
 					//
 					// bad data try again
+					discardStaleInput("bad currentCharge reply");
 					currentRetries++;
 					if(currentRetries<NUMBER_OF_RETRIES) {
 						keepGoing=true;
@@ -204,6 +237,7 @@ public class PLSeriesReader extends BufferedReader {
 			double minBatVoltageToday  = 46;//getMinBatVoltageToday();
 			double totalChargeAmpHoursForToday = 10;//getTotalChargeAmpHoursForToday();
 			double currentStateOfCharge = getNewCurrentStateOfCharge();
+			if(currentStateOfCharge==-99)discardStaleInput("bad stateOfCharge reply");
 			double totalLoadAmpHoursForToday = 100;//getTotalLoadAmpHoursForToday();
 			String prefix="";
 			logger.info("about to return ");
