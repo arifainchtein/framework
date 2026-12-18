@@ -136,9 +136,39 @@ public class AnnabelleReader extends BufferedReader{
 		//
 		String capturedAsyncDataCountValue = null;
 		String capturedQueueStatusValue = null;
+		//
+		// AsyncData: read the whole reply off the port first, then deserialize it (2026-12-18).
+		// Deserializing a line takes ~0.5 s (denome + Postgres), and Annabelle sends the whole reply
+		// at once, so the rest of it waited in the ~4 KB Linux tty buffer -- the CP2104 has no flow
+		// control, so every reply over ~4.6 KB lost its tail (about 1 AsyncData in 4, each ending in
+		// "readLine saw no forward progress"). The lost lines were already off Annabelle's queues:
+		// sensor records and her 5-day forecast line (always last, so the "Weather Forecast" Dene went
+		// 10 h stale) were gone for good.
+		//
+		java.util.ArrayDeque<String> drained = null;
+		if(command.equals("AsyncData")) {
+			drained = drainResponse(maxTries);
+		}
 		while(keepGoing) {
 			try {
-				String rawLine = reader.readLine();
+				String rawLine;
+				if(drained!=null) {
+					rawLine = drained.poll();
+					if(rawLine==null) {
+						//
+						// drainResponse() stopped without a terminal Ok-/Failure line (port silent for
+						// 10 s, too many read errors, or the stream closed): same outcome as the
+						// inactivity deadline below.
+						//
+						logger.warn("readLine saw no forward progress for 10s (" + linesRead + " line(s) read so far, no terminal Ok-/Failure line) -- likely a wedged read, giving up on this response");
+						line=null;
+						keepGoing=false;
+						appendString=false;
+						continue;
+					}
+				}else {
+					rawLine = reader.readLine();
+				}
 				if(rawLine==null) {
 					logger.warn("underlying reader returned null (stream closed?), giving up on this response");
 					line=null;
@@ -452,7 +482,8 @@ public class AnnabelleReader extends BufferedReader{
 			if(counter>maxTries) {
 				keepGoing=false;
 			}
-			if(keepGoing && System.currentTimeMillis()>readLineDeadlineMillis) {
+			// (drained: the port was already read to the end, and deserializing can take longer than 10 s)
+			if(keepGoing && drained==null && System.currentTimeMillis()>readLineDeadlineMillis) {
 				logger.warn("readLine saw no forward progress for 10s (" + linesRead + " line(s) read so far, no terminal Ok-/Failure line) -- likely a wedged read, giving up on this response");
 				keepGoing=false;
 				appendString=false;
@@ -500,6 +531,42 @@ public class AnnabelleReader extends BufferedReader{
 		return cleaned;
 	}
 	
+	//
+	// Reads a whole AsyncData reply off the serial port, without processing it, so the tty buffer
+	// never fills (see readLine). Stops after the terminal Ok-/Failure line, after
+	// expectedDataLineCount data lines + 1 (as readLine does), when the port has been silent for
+	// 10 s, after maxTries read errors, or when the stream closes. readLine then works through the
+	// returned lines as if it were reading them; with no terminal line among them it gives up the
+	// same way an inactivity timeout does.
+	//
+	private java.util.ArrayDeque<String> drainResponse(int maxTries) {
+		java.util.ArrayDeque<String> lines = new java.util.ArrayDeque<String>();
+		long deadline = System.currentTimeMillis() + 10000;
+		int errors = 0;
+		while(true) {
+			String raw;
+			try {
+				raw = reader.readLine();
+			}catch(IOException e) {
+				logger.warn("Exception reading line, counter=" + errors);
+				logger.warn(Utils.getStringException(e));
+				errors++;
+				if(errors>maxTries || System.currentTimeMillis()>deadline) break;
+				continue;
+			}
+			if(raw==null) {
+				logger.warn("underlying reader returned null (stream closed?) while draining AsyncData, " + lines.size() + " line(s) read");
+				break;
+			}
+			lines.add(raw);
+			deadline = System.currentTimeMillis() + 10000;
+			if(raw.contains("Ok-") || raw.contains("Failure")) break;
+			if(expectedDataLineCount>=0 && lines.size()>expectedDataLineCount+1) break;
+		}
+		logger.debug("drained AsyncData reply: " + lines.size() + " line(s)");
+		return lines;
+	}
+
 	//
 	// Vital signs (added 2026-10-05) - see VitalSignsDeserializer. The record is placed as the
 	// "Vital Signs" Dene of the device's existing telepathon chain (resolved by serial number).
