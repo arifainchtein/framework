@@ -18,6 +18,8 @@ import com.sun.net.httpserver.HttpExchange;
  * The field records' pages (2026-11-27), served by FieldPacketListener and shown in the Teleonome's Home page pills:
  *   GET /fieldrecords/                       areas, Arrivals, plants and beds in no area, "+ Area"
  *   GET /fieldrecords/area/<area>/           one area: its plants and beds; rename / delete the area
+ *   GET /fieldrecords/area/<area>/calendar[?m=yyyy-MM]   the area's month (2026-12-18): irrigation and fertilizing done,
+ *                                            and to do (its care settings, hot days in the forecast)
  *   GET /fieldrecords/arrivals/              visits waiting to be filed, each with a File form
  *   GET /fieldrecords/arrivals/<id>/<photo>
  *   GET /fieldrecords/settings/              the areas' settings (2026-12-18): irrigate / fertilize every N days, which
@@ -81,6 +83,17 @@ public class FieldRecordPages {
 			// an area's care colour (2026-12-18, FieldSubjects.areaCare)
 			+ ".st{display:inline-block;padding:2px 9px;border-radius:99px;font-size:13px;font-weight:600;color:#fff;margin:0 4px 4px 0}.st.green{background:#2f9e44}.st.yellow{background:#f0b400;color:#3b2f00}.st.red{background:#d9480f}.st.none{background:var(--muted)}"
 			+ ".acf input[type=number]{width:70px}"
+			// the area calendar (2026-12-18): done = solid chips, to do = dashed outlines, late = red
+			+ ".calh{display:flex;align-items:center;gap:10px;margin:6px 0 8px}.calh h2{margin:0;min-width:150px;text-align:center}.calh a{text-decoration:none;font-size:20px;padding:2px 10px;border:1px solid var(--line);border-radius:6px}"
+			+ ".cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}.cal .dn{font-size:12px;color:var(--muted);text-align:center;font-weight:600}"
+			+ ".cal .d{min-height:86px;border:1px solid var(--line);border-radius:8px;padding:4px;background:var(--card);display:flex;flex-direction:column;gap:3px;min-width:0}"
+			+ ".cal .d.out{opacity:.35}.cal .d.today{border:2px solid var(--link)}.cal .d.past{background:var(--bg)}.cal .n{font-size:12px;font-weight:700}.cal .tmp{font-size:11px;color:var(--muted);float:right;font-weight:400}.cal .tmp.hot{color:#d9480f;font-weight:700}"
+			+ ".ch{display:flex;align-items:center;gap:3px;font-size:11px;font-weight:600;line-height:1.2;padding:2px 5px;border-radius:5px;border:2px solid transparent;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}"
+			+ ".ch svg{width:12px;height:12px;flex:0 0 auto}.ch.done.irr{background:#1971c2;color:#fff}.ch.done.fer{background:#7a4f24;color:#fff}"
+			+ ".ch.todo.irr{border:2px dashed #1971c2;color:#1971c2}.ch.todo.fer{border:2px dashed #7a4f24;color:#7a4f24}.ch.todo.late{border-color:#d9480f;color:#d9480f;background:#fbe2d9}"
+			+ "@media(prefers-color-scheme:dark){.ch.todo.irr{color:#74b0f0;border-color:#74b0f0}.ch.todo.fer{color:#d9a36b;border-color:#d9a36b}.ch.todo.late{background:transparent}}"
+			+ "@media(max-width:600px){.cal .d{min-height:64px;padding:2px}.ch .t{display:none}.ch{justify-content:center;padding:2px}.cal .tmp{float:none;display:block}}"
+			+ ".leg{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px;margin:6px 0 10px}.leg .ch{display:inline-flex}"
 			+ "</style>";
 
 	// Every form here: fields + a code -> POST /fieldaction. Since 2026-12-04 nothing waits for the Async Cycle: the action
@@ -309,6 +322,10 @@ public class FieldRecordPages {
 			html(ex, 200, page("+ Area", "<h1>New area</h1>" + CODE_BOX + newAreaForm()));
 			return;
 		}
+		if (parts[0].equals("area") && parts.length >= 3 && parts[2].equals("calendar")) {
+			html(ex, 200, calendarPage(parts[1], ex.getRequestURI().getRawQuery()));
+			return;
+		}
 		if (parts[0].equals("area") && parts.length >= 2) {
 			html(ex, 200, areaPage(parts[1]));
 			return;
@@ -382,7 +399,7 @@ public class FieldRecordPages {
 
 	private String areaPage(String area) throws IOException {
 		if (!FieldSubjects.areaExists(settings, area)) return page("No such area", "<nav><a href=\"/fieldrecords/\">Field Records</a></nav><p>There is no area " + esc(area) + ".</p>");
-		StringBuilder sb = new StringBuilder("<nav><a href=\"/fieldrecords/\">Field Records</a></nav>" + titleBar(esc(area), "area/" + area + "/", area));
+		StringBuilder sb = new StringBuilder("<nav><a href=\"/fieldrecords/\">Field Records</a></nav>" + titleBar(esc(area), "area/" + area + "/", area) + areaPills(area, false));
 		List<JSONObject> here = new ArrayList<JSONObject>();
 		for (JSONObject r : FieldSubjects.subjects(settings)) if (area.equals(r.optString("Area"))) here.add(r);
 		int n = here.size();
@@ -1032,6 +1049,167 @@ public class FieldRecordPages {
 		for (int i = 0; i < a.length(); i++) care.put(a.getJSONObject(i).optString("Name"), FieldSubjects.areaCare(a.getJSONObject(i), all, day));
 		return new JSONObject().put("Areas", areas).put("Subjects", subjects).put("Inputs", inputs).put("Arrivals", FieldSubjects.arrivals(settings).size())
 				.put("Area Care", care).toString();
+	}
+
+	// ---------------------------------------------------------------- area calendar (2026-12-18)
+
+	// "Plants" and "Calendar" under the area's title (2026-12-18, Ari: another layer of pills inside the area)
+	private static String areaPills(String area, boolean calendar) {
+		String base = "/fieldrecords/area/" + enc(area) + "/";
+		return "<div class=\"tbb\" style=\"margin:4px 0 12px\"><a href=\"" + base + "\"" + (calendar ? "" : " class=\"on\"") + ">Plants</a>"
+				+ "<a href=\"" + base + "calendar\"" + (calendar ? " class=\"on\"" : "") + ">Calendar</a></div>";
+	}
+
+	// The area's month: on each day, what was done (solid: the care entries of its plants and beds) and what is to be
+	// done (dashed: from today on). To do: "Irrigate every N days" - the day after N days from the plant or bed that
+	// waited longest, then every N days (assuming each is done on its day); late (red, on today) when that day has
+	// passed, or one never had it. "Fertilize every N days" the same. "Irrigate when >= X C": each day from today whose
+	// forecast high reaches X (the forecast covers about 5 days), unless it is today and every plant had it already.
+	private String calendarPage(String area, String query) throws IOException {
+		if (!FieldSubjects.areaExists(settings, area)) return areaPage(area);
+		java.time.LocalDate today = java.time.LocalDate.now();
+		java.time.YearMonth month = java.time.YearMonth.from(today);
+		String m = query == null ? "" : query.replaceAll("^.*\\bm=([0-9]{4}-[0-9]{2}).*$", "$1");
+		if (m.matches("[0-9]{4}-[0-9]{2}")) {
+			try {
+				month = java.time.YearMonth.parse(m);
+			} catch (Exception e) {
+				// this month
+			}
+		}
+		JSONObject areaJson = new JSONObject();
+		JSONArray all = FieldSubjects.areas(settings);
+		for (int i = 0; i < all.length(); i++) if (all.getJSONObject(i).optString("Name").equals(area)) areaJson = all.getJSONObject(i);
+		List<JSONObject> here = new ArrayList<JSONObject>();
+		for (JSONObject r : FieldSubjects.subjects(settings)) if (area.equals(r.optString("Area"))) here.add(r);
+
+		// done: day -> kind -> {"n", "litres", "who": [..], "what": set of fertilizers}
+		java.util.Map<String, java.util.Map<String, JSONObject>> done = new java.util.HashMap<String, java.util.Map<String, JSONObject>>();
+		for (JSONObject r : here) {
+			JSONArray care = r.optJSONArray("Care");
+			java.util.Set<String> counted = new java.util.HashSet<String>();
+			for (int i = 0; care != null && i < care.length(); i++) {
+				JSONObject c = care.getJSONObject(i);
+				String t = c.optString("Time"), kind = c.optString("Kind");
+				if (t.length() < 10) continue;
+				String day = t.substring(0, 10);
+				JSONObject x = done.computeIfAbsent(day, k -> new java.util.HashMap<String, JSONObject>()).computeIfAbsent(kind, k -> new JSONObject().put("n", 0).put("litres", 0.0).put("who", new JSONArray()).put("what", new JSONArray()));
+				if (counted.add(day + kind)) x.put("n", x.optInt("n") + 1).getJSONArray("who").put(r.optString("Plant"));
+				if (c.has("Litres")) x.put("litres", x.optDouble("litres") + c.optDouble("Litres"));
+				JSONArray in = c.optJSONArray("Inputs");
+				for (int j = 0; in != null && j < in.length(); j++) {
+					String name = in.getJSONObject(j).optString("Name", in.getJSONObject(j).optString("Input Id"));
+					boolean have = false;
+					for (int k = 0; k < x.getJSONArray("what").length(); k++) if (x.getJSONArray("what").optString(k).equals(name)) have = true;
+					if (!have) x.getJSONArray("what").put(name);
+				}
+			}
+		}
+
+		// to do: day -> chips; "next" lines for under the month
+		java.util.Map<String, List<String>> todo = new java.util.HashMap<String, List<String>>();
+		List<String> next = new ArrayList<String>();
+		String[][] kinds = { { "Irrigated", "Irrigate Every Days", "irr", "Irrigate", "irrigation" }, { "Fertilized", "Fertilize Every Days", "fer", "Fertilize", "feed" } };
+		java.time.LocalDate last = month.atEndOfMonth();
+		java.util.Set<String> irrigateDays = new java.util.HashSet<String>();
+		for (String[] k : kinds) {
+			int every = areaJson.optInt(k[1], 0);
+			if (every <= 0 || here.isEmpty()) continue;
+			long worst = -1;
+			boolean never = false;
+			for (JSONObject r : here) {
+				long d = FieldSubjects.daysSince(r, k[0]);
+				if (d < 0) never = true;
+				else worst = Math.max(worst, d);
+			}
+			java.time.LocalDate due = never ? today : today.minusDays(worst).plusDays(every);
+			java.time.LocalDate first = due;
+			if (due.isBefore(today) || never) {
+				String why = never ? "a plant never had it" : "due " + due.getDayOfMonth() + " " + due.getMonth().getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH);
+				addTodo(todo, today, "<span class=\"ch todo " + k[2] + " late\" title=\"" + k[3] + " - late: " + esc(why) + "\">" + (k[2].equals("irr") ? ICON_DROP : ICON_SPROUT) + "<span class=\"t\">" + k[3] + " late</span></span>");
+				if (k[2].equals("irr")) irrigateDays.add(today.toString());
+				next.add("<b>" + k[3] + " now</b> - late (" + esc(why) + ")");
+				first = today.plusDays(every);
+			} else {
+				next.add("Next " + k[4] + ": <b>" + dayName(due, today) + "</b> (every " + every + " days)");
+			}
+			for (java.time.LocalDate d = first; !d.isAfter(last); d = d.plusDays(every)) {
+				if (d.isBefore(today)) continue;
+				addTodo(todo, d, "<span class=\"ch todo " + k[2] + "\" title=\"" + k[3] + " (every " + every + " days)\">" + (k[2].equals("irr") ? ICON_DROP : ICON_SPROUT) + "<span class=\"t\">" + k[3] + "</span></span>");
+				if (k[2].equals("irr")) irrigateDays.add(d.toString());
+			}
+		}
+		JSONObject forecast = FieldSubjects.forecastDays(settings);
+		double hot = areaJson.optDouble("Irrigate At Temperature", Double.NaN);
+		if (!Double.isNaN(hot) && !here.isEmpty()) {
+			boolean allToday = true;
+			for (JSONObject r : here) if (FieldSubjects.daysSince(r, "Irrigated") != 0) allToday = false;
+			List<String> hotDays = new ArrayList<String>();
+			for (String day : new java.util.TreeSet<String>(forecast.keySet())) {
+				if (forecast.optDouble(day) < hot || (day.equals(today.toString()) && allToday)) continue;
+				hotDays.add(dayName(java.time.LocalDate.parse(day), today) + " " + deg(forecast.optDouble(day)) + "&deg;");
+				if (irrigateDays.contains(day)) continue;   // already an Irrigate that day
+				addTodo(todo, java.time.LocalDate.parse(day), "<span class=\"ch todo irr" + (day.equals(today.toString()) ? " late" : "") + "\" title=\"Hot day: " + deg(forecast.optDouble(day))
+						+ " C forecast, irrigate when &ge; " + deg(hot) + "\">" + ICON_DROP + "<span class=\"t\">Irrigate (hot)</span></span>");
+			}
+			if (!hotDays.isEmpty()) next.add("Hot days (&ge; " + deg(hot) + "&deg;C): " + String.join(", ", hotDays));
+		}
+
+		StringBuilder sb = new StringBuilder("<nav><a href=\"/fieldrecords/\">Field Records</a></nav>").append(titleBar(esc(area), "area/" + area + "/calendar", area)).append(areaPills(area, true));
+		if (areaJson.optInt("Irrigate Every Days", 0) <= 0 && areaJson.optInt("Fertilize Every Days", 0) <= 0 && Double.isNaN(hot)) {
+			sb.append("<p class=\"m\">No care settings for this area yet, so the calendar shows only what was done. Set how often in <a href=\"/fieldrecords/settings/\">Area settings</a>.</p>");
+		}
+		if (!next.isEmpty()) sb.append("<div class=\"card\">").append(String.join("<br>", next)).append("</div>");
+		String base = "/fieldrecords/area/" + enc(area) + "/calendar?m=";
+		sb.append("<div class=\"calh\"><a href=\"").append(base).append(month.minusMonths(1)).append("\" title=\"Month before\">&lsaquo;</a><h2>")
+				.append(month.getMonth().getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.ENGLISH)).append(" ").append(month.getYear()).append("</h2><a href=\"")
+				.append(base).append(month.plusMonths(1)).append("\" title=\"Month after\">&rsaquo;</a>")
+				.append(month.equals(java.time.YearMonth.from(today)) ? "" : "<a href=\"" + base + java.time.YearMonth.from(today) + "\" style=\"font-size:14px\">Today</a>").append("</div>");
+		sb.append("<div class=\"leg\"><span class=\"ch done irr\">").append(ICON_DROP).append("Irrigated</span><span class=\"ch done fer\">").append(ICON_SPROUT).append("Fertilized</span>")
+				.append("<span class=\"m\">done</span><span class=\"ch todo irr\">").append(ICON_DROP).append("Irrigate</span><span class=\"ch todo fer\">").append(ICON_SPROUT)
+				.append("Fertilize</span><span class=\"m\">to do</span><span class=\"ch todo irr late\">").append(ICON_DROP).append("late</span></div>");
+		sb.append("<div class=\"cal\">");
+		for (String dn : new String[] { "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" }) sb.append("<div class=\"dn\">").append(dn).append("</div>");
+		java.time.LocalDate start = month.atDay(1);
+		start = start.minusDays(start.getDayOfWeek().getValue() - 1);
+		for (java.time.LocalDate d = start; !d.isAfter(last) || d.getDayOfWeek() != java.time.DayOfWeek.MONDAY; d = d.plusDays(1)) {
+			String day = d.toString();
+			boolean in = java.time.YearMonth.from(d).equals(month);
+			sb.append("<div class=\"d").append(in ? "" : " out").append(d.equals(today) ? " today" : d.isBefore(today) ? " past" : "").append("\"><div class=\"n\">").append(d.getDayOfMonth());
+			if (forecast.has(day)) {
+				double t = forecast.optDouble(day);
+				sb.append("<span class=\"tmp").append(!Double.isNaN(hot) && t >= hot ? " hot" : "").append("\" title=\"forecast high\">").append(deg(Math.round(t))).append("&deg;</span>");
+			}
+			sb.append("</div>");
+			java.util.Map<String, JSONObject> dd = done.get(day);
+			for (String[] k : kinds) {
+				JSONObject x = dd == null ? null : dd.get(k[0]);
+				if (x == null) continue;
+				int n = x.optInt("n");
+				String count = n == here.size() && n > 1 ? "all " + n : n + (n == 1 ? " plant" : " plants");
+				String detail = (x.optDouble("litres") > 0 ? litres(x.optDouble("litres")) + " L" : "")
+						+ (x.getJSONArray("what").length() > 0 ? x.getJSONArray("what").join(", ").replace("\"", "") : "");
+				sb.append("<span class=\"ch done ").append(k[2]).append("\" title=\"").append(esc(k[0] + ": " + x.getJSONArray("who").join(", ").replace("\"", "") + (detail.isEmpty() ? "" : " - " + detail)))
+						.append("\">").append(k[2].equals("irr") ? ICON_DROP : ICON_SPROUT).append("<span class=\"t\">").append(count).append("</span></span>");
+			}
+			for (String chip : todo.getOrDefault(day, new ArrayList<String>())) sb.append(chip);
+			sb.append("</div>");
+		}
+		sb.append("</div><p class=\"m\">Solid: done (hover for which plants, litres, fertilizer). Dashed: to do, from the area's settings and the forecast; ")
+				.append("each next one is counted as if the one before is done on its day. The forecast covers about 5 days.</p>");
+		return page(area + " - Calendar", sb.toString());
+	}
+
+	private static void addTodo(java.util.Map<String, List<String>> todo, java.time.LocalDate d, String chip) {
+		todo.computeIfAbsent(d.toString(), k -> new ArrayList<String>()).add(chip);
+	}
+
+	// "today", "tomorrow", "Sat 20 Dec"
+	private static String dayName(java.time.LocalDate d, java.time.LocalDate today) {
+		if (d.equals(today)) return "today";
+		if (d.equals(today.plusDays(1))) return "tomorrow";
+		return d.getDayOfWeek().getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH) + " " + d.getDayOfMonth() + " "
+				+ d.getMonth().getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH);
 	}
 
 	// ---------------------------------------------------------------- area settings (2026-12-18)
