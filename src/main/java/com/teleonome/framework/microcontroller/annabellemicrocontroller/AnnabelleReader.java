@@ -49,6 +49,58 @@ public class AnnabelleReader extends BufferedReader{
 	private static final int RENAME_CONFIRMATIONS = 3;
 	private static final java.util.Map<String, String> RENAME_CANDIDATE_NAME = new java.util.concurrent.ConcurrentHashMap<String, String>();
 	private static final java.util.Map<String, Integer> RENAME_CANDIDATE_COUNT = new java.util.concurrent.ConcurrentHashMap<String, Integer>();
+	//
+	// AsyncData record budget (2026-12-19). The Pi asks Annabelle (firmware 30+) for "AsyncData#<n>", n from
+	// recommendedAsyncDataLines(): what it can deserialize in ASYNC_DATA_TARGET_MILLIS at the measured cost
+	// per line. Annabelle keeps the rest queued for the next AsyncData. Lines read but not yet deserialized
+	// when the pulse asks the AsyncCycle to stop wait in ASYNC_CARRY_OVER and go first next time, so the
+	// stop is quick (PulseThread exits Hypothalamus after 30 s) and nothing read is lost. Before this a 10 h
+	// backlog (1457 records) went in one reply, at ~1 s a line: PulseThread exited Hypothalamus every cycle.
+	// Static so they survive the reader being recreated when the port is reopened.
+	//
+	private static final int ASYNC_DATA_TARGET_MILLIS = 10000;
+	private static final int ASYNC_DATA_MAX_LINES = 200;
+	private static final int ASYNC_CARRY_OVER_MAX = 2000;
+	private static final java.util.ArrayDeque<String> ASYNC_CARRY_OVER = new java.util.ArrayDeque<String>();
+	private static volatile double asyncMillisPerLine = 1000;
+	private java.util.function.BooleanSupplier stopRequested = null;
+	public void setStopRequested(java.util.function.BooleanSupplier s) {
+		stopRequested = s;
+	}
+	public static int recommendedAsyncDataLines() {
+		int n = (int)(ASYNC_DATA_TARGET_MILLIS / Math.max(1.0, asyncMillisPerLine));
+		synchronized(ASYNC_CARRY_OVER) {
+			n -= ASYNC_CARRY_OVER.size();
+		}
+		return Math.max(0, Math.min(ASYNC_DATA_MAX_LINES, n));
+	}
+	private static boolean isAsyncDataCommand(String c) {
+		return c!=null && (c.equals("AsyncData") || c.startsWith("AsyncData#"));
+	}
+	//
+	// Moves every line still waiting in `drained` except the terminal Ok-/Failure one to ASYNC_CARRY_OVER.
+	//
+	private int deferAsyncLines(java.util.ArrayDeque<String> drained) {
+		java.util.ArrayDeque<String> terminal = new java.util.ArrayDeque<String>();
+		int deferred = 0;
+		synchronized(ASYNC_CARRY_OVER) {
+			for(String l : drained) {
+				if(l.contains("Ok-") || l.contains("Failure")) {
+					terminal.add(l);
+				}else {
+					ASYNC_CARRY_OVER.add(l);
+					deferred++;
+				}
+			}
+			while(ASYNC_CARRY_OVER.size()>ASYNC_CARRY_OVER_MAX) {
+				ASYNC_CARRY_OVER.poll();
+				logger.warn("AsyncData carry-over full (" + ASYNC_CARRY_OVER_MAX + " lines), dropped its oldest line");
+			}
+		}
+		drained.clear();
+		drained.addAll(terminal);
+		return deferred;
+	}
 	public void setExpectedDataLineCount(int n) {
 		expectedDataLineCount = n;
 	}
@@ -146,13 +198,31 @@ public class AnnabelleReader extends BufferedReader{
 		// 10 h stale) were gone for good.
 		//
 		java.util.ArrayDeque<String> drained = null;
-		if(command.equals("AsyncData")) {
+		boolean isAsyncData = isAsyncDataCommand(command);
+		boolean asyncDeferred = false;
+		int asyncLinesProcessed = 0, asyncCarriedIn = 0;
+		long asyncProcessStart = 0;
+		if(isAsyncData) {
 			drained = drainResponse(maxTries);
+			// lines left over from the last AsyncData go first (2026-12-19, see ASYNC_CARRY_OVER)
+			synchronized(ASYNC_CARRY_OVER) {
+				asyncCarriedIn = ASYNC_CARRY_OVER.size();
+				java.util.Iterator<String> it = ASYNC_CARRY_OVER.descendingIterator();
+				while(it.hasNext()) drained.addFirst(it.next());
+				ASYNC_CARRY_OVER.clear();
+			}
+			asyncProcessStart = System.currentTimeMillis();
 		}
 		while(keepGoing) {
 			try {
 				String rawLine;
 				if(drained!=null) {
+					if(!asyncDeferred && stopRequested!=null && stopRequested.getAsBoolean()) {
+						// the pulse wants the serial thread back: finish with the terminal line, keep the rest
+						asyncDeferred = true;
+						int deferred = deferAsyncLines(drained);
+						if(deferred>0) logger.info("AsyncCycle asked to stop -- " + deferred + " AsyncData line(s) kept for the next AsyncData");
+					}
 					rawLine = drained.poll();
 					if(rawLine==null) {
 						//
@@ -205,7 +275,8 @@ public class AnnabelleReader extends BufferedReader{
 				{
 					keepGoing=false;
 					appendString=false;
-				}else if(expectedDataLineCount>=0 && linesRead>expectedDataLineCount+1) {
+				}else if(drained==null && expectedDataLineCount>=0 && linesRead>expectedDataLineCount+1) {
+					// (drained: drainResponse() already applied this bound, and carried-over lines are extra)
 					//
 					// We were told (via AsyncDataCount) to expect at most
 					// expectedDataLineCount data lines plus one terminal "Ok-"/"Failure"
@@ -291,6 +362,7 @@ public class AnnabelleReader extends BufferedReader{
 					}
 					
 					if(processString) {
+						asyncLinesProcessed++;
 						try {	    
 							className = "com.teleonome.framework.microcontroller.annabellemicrocontroller." + deserializer;
 							logger.debug("className for deserializer =" + className);
@@ -491,12 +563,22 @@ public class AnnabelleReader extends BufferedReader{
 			}
 		}
 		     
+		if(isAsyncData && asyncLinesProcessed>0) {
+			long took = System.currentTimeMillis() - asyncProcessStart;
+			double perLine = (double)took / asyncLinesProcessed;
+			asyncMillisPerLine = 0.7*asyncMillisPerLine + 0.3*perLine;
+			int carried;
+			synchronized(ASYNC_CARRY_OVER) { carried = ASYNC_CARRY_OVER.size(); }
+			logger.info("AsyncData: deserialized " + asyncLinesProcessed + " line(s) (" + asyncCarriedIn + " carried over) in "
+					+ took + " ms, " + Math.round(perLine) + " ms/line (average " + Math.round(asyncMillisPerLine)
+					+ "), " + carried + " kept for the next AsyncData");
+		}
 		logger.debug("the response is:   " + line);
 		expectedDataLineCount = -1;
 		String cleaned="";
 		if(line==null) {
 			cleaned="";
-		}else if(command.equals("AsyncData")) {
+		}else if(isAsyncData) {
 			//
 			// Must be checked before the telepathon shortcut below -- DSD (or any
 			// non-Comma type) is almost always present in a real AsyncData batch,

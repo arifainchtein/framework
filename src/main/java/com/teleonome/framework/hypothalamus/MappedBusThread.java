@@ -47,7 +47,7 @@ class MappedBusThread extends Thread{
 	boolean waitingForConfirmReboot=false;
 	boolean waitingForConfirmShutdown=false;
 	boolean waitingForConfirmKillPulse=false;
-	boolean keepRunning=true;
+	volatile boolean keepRunning=true;  // volatile: set by PulseThread, read by AnnabelleReader's stop check (2026-12-19)
 	BufferedReader input=null;
 	BufferedWriter output=null;
 	Logger logger=null;
@@ -1063,8 +1063,19 @@ class MappedBusThread extends Thread{
 									}
 								}
 
-								logger.debug("requesting asyncdata");
-								output.write(asyncData,0,asyncData.length());
+								//
+								// Annabelle (firmware 30+) sends at most the n of "AsyncData#<n>" records and keeps the
+								// rest for the next AsyncData; n is what this Pi can deserialize in ~10 s (2026-12-19).
+								// The reader stops deserializing when the pulse asks this thread to stop, and keeps
+								// what it has not done for the next AsyncData. Older firmware ignores "#<n>".
+								//
+								String asyncCommand = asyncData;
+								if(input instanceof AnnabelleReader) {
+									asyncCommand = asyncData + "#" + AnnabelleReader.recommendedAsyncDataLines();
+									((AnnabelleReader)input).setStopRequested(() -> !keepRunning);
+								}
+								logger.debug("requesting asyncdata: " + asyncCommand);
+								output.write(asyncCommand,0,asyncCommand.length());
 								output.flush();
 								try {
 									Thread.sleep(2000);
@@ -1100,6 +1111,12 @@ class MappedBusThread extends Thread{
 												if(eq<0) continue;
 												String typeName = segment.substring(0, eq);
 												if(typeName.equals(RESET_INFO_KEY) || typeName.equals(CRASH_KEY)) continue;  // handled by recordMicrocontrollerResetInfo()
+												if(typeName.equals("Remaining")) {
+													// records Annabelle still has queued after this reply (firmware 30, 2026-12-19)
+													String remaining = segment.substring(eq+1).trim();
+													if(!remaining.equals("0")) logger.info("Annabelle still has " + remaining + " record(s) queued for " + aMicroController.getName());
+													continue;
+												}
 												try {
 													int downloadedCount = Integer.parseInt(segment.substring(eq+1).trim());
 													if(downloadedCount>0) {
