@@ -40,7 +40,10 @@ import com.teleonome.framework.utils.Utils;
  * devices/&lt;login&gt;/fieldrecords, {"kind", "key", "hash", "teleonome", "sentAt", ...}:
  * <ul>
  * <li>"index" - {"areas": [names], "subjects": [{"recordId", "name", "type", "area", "created", "lastUpdated",
- *     "visits": [packet ids], "photos": [files], "size", "care": [as in record.json], "recommendation"}]}: what exists now. devicesheart drops the visits and photos it has
+ *     "visits": [packet ids], "photos": [files], "size", "care": [as in record.json], "recommendation",
+ *     "areaCare"?}]}: what exists now. areaCare (2026-12-18), on each plant or bed of an area that has care settings:
+ *     {"irrigateEveryDays"?, "fertilizeEveryDays"?, "irrigateAtTemperature"?, "dayTemperature"?: {"date", "max"}} - so
+ *     the farm page colours the area's pill as Annabelle does, with no new column in devicesheart's tables. devicesheart drops the visits and photos it has
  *     for this Teleonome that are not listed, so what is deleted or moved here goes there too.</li>
  * <li>"visit/&lt;record id&gt;/&lt;packet id&gt;" - {"recordId", "packetId", "visit"}: the visit as in record.json
  *     (readings, note, photo names, analyses). Sent again when it changes, e.g. when its analysis is added.</li>
@@ -245,11 +248,34 @@ public class FieldRecordsSync {
 		return s != null ? s.root : DEFAULT_ROOT;
 	}
 
+	// An area's care settings for the farm page (2026-12-18, FieldSubjects.setAreaCare), or null when it has none.
+	// dayTemperature: today's highest forecast as Annabelle keeps it (day-temperature.json), only when the area has a
+	// temperature rule - the index changes when it does, so it goes again then.
+	private static JSONObject careSettings(JSONObject area, File root) {
+		JSONObject c = new JSONObject();
+		if (area.optInt("Irrigate Every Days", 0) > 0) c.put("irrigateEveryDays", area.optInt("Irrigate Every Days"));
+		if (area.optInt("Fertilize Every Days", 0) > 0) c.put("fertilizeEveryDays", area.optInt("Fertilize Every Days"));
+		if (area.has("Irrigate At Temperature")) {
+			c.put("irrigateAtTemperature", area.optDouble("Irrigate At Temperature"));
+			try {
+				File f = new File(root, "day-temperature.json");
+				JSONObject d = f.isFile() ? new JSONObject(FileUtils.readFileToString(f, StandardCharsets.UTF_8)) : null;
+				if (d != null && d.has("Max") && java.time.LocalDate.now().toString().equals(d.optString("Date"))) {
+					c.put("dayTemperature", new JSONObject().put("date", d.optString("Date")).put("max", d.optDouble("Max")));
+				}
+			} catch (Exception e) {
+				// no temperature today: the rule waits
+			}
+		}
+		return c.length() == 0 ? null : c;
+	}
+
 	// the index, then every visit, then every photo; read under the records' lock, photos made later (Item.message)
 	private static List<Item> items(File root) throws Exception {
 		List<Item> visits = new ArrayList<Item>(), photos = new ArrayList<Item>();
 		JSONArray subjects = new JSONArray();
 		JSONArray areas = new JSONArray();
+		java.util.Map<String, JSONObject> areaCare = new java.util.HashMap<String, JSONObject>();   // area name -> its "areaCare"
 		File[] dirs = new File(root, "plants").listFiles(File::isDirectory);
 		if (dirs == null) return new ArrayList<Item>();
 		Arrays.sort(dirs);
@@ -260,6 +286,8 @@ public class FieldRecordsSync {
 				for (int i = 0; a != null && i < a.length(); i++) {
 					JSONObject area = a.optJSONObject(i);
 					if (area != null && !area.optString("Name").isEmpty()) areas.put(area.optString("Name"));
+					JSONObject c = area == null ? null : careSettings(area, root);
+					if (c != null) areaCare.put(area.optString("Name"), c);
 				}
 			}
 			for (File dir : dirs) {
@@ -284,6 +312,7 @@ public class FieldRecordsSync {
 				// since 2026-12-03: its size and what was done to it (Irrigated / Fertilized), small enough to ride in the index
 				subject.put("size", record.optString("Size", ""));
 				subject.put("care", record.optJSONArray("Care") == null ? new JSONArray() : record.getJSONArray("Care"));
+				if (areaCare.containsKey(area)) subject.put("areaCare", areaCare.get(area));
 				JSONObject rec = com.teleonome.framework.microcontroller.fieldpacketreceiver.FieldRecordPages.recommendation(record);
 				if (rec != null) subject.put("recommendation", rec);
 				JSONArray visitIds = new JSONArray(), photoFiles = new JSONArray();

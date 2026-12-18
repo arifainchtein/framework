@@ -98,6 +98,148 @@ public class FieldSubjects {
 		}
 	}
 
+	// Area settings (2026-12-18, Ari): how often the area should be irrigated and fertilized, in days ("Irrigate Every
+	// Days", "Fertilize Every Days" in areas.json; 0 or empty = no rule), and "Irrigate At Temperature": a day whose
+	// forecast reaches that many degrees C needs irrigating that day (empty = no rule). They colour the area's pill on
+	// the Home page (areaCare below).
+	public static final int MAX_CARE_DAYS = 365;
+	public static final String DAY_TEMPERATURE_FILE = "day-temperature.json";
+
+	public static void setAreaCare(FieldPacketSettings s, String name, String irrigateDays, String fertilizeDays, String hotTemperature) throws IOException, FieldPacketException {
+		int irr = careDays(irrigateDays, "irrigate"), fert = careDays(fertilizeDays, "fertilize");
+		Double hot = careTemperature(hotTemperature);
+		synchronized (FieldPacketStore.RECORD_LOCK) {
+			if (!areaExists(s, name)) throw new FieldPacketException("no area " + name);
+			JSONArray a = areas(s);
+			for (int i = 0; i < a.length(); i++) {
+				JSONObject x = a.getJSONObject(i);
+				if (!x.optString("Name").equals(name)) continue;
+				if (irr > 0) x.put("Irrigate Every Days", irr);
+				else x.remove("Irrigate Every Days");
+				if (fert > 0) x.put("Fertilize Every Days", fert);
+				else x.remove("Fertilize Every Days");
+				if (hot != null) x.put("Irrigate At Temperature", hot);
+				else x.remove("Irrigate At Temperature");
+			}
+			writeAreas(s, a);
+		}
+	}
+
+	private static int careDays(String v, String what) throws FieldPacketException {
+		v = v == null ? "" : v.trim();
+		if (v.isEmpty()) return 0;
+		try {
+			int d = Integer.parseInt(v);
+			if (d >= 0 && d <= MAX_CARE_DAYS) return d;
+		} catch (NumberFormatException e) {
+			// below
+		}
+		throw new FieldPacketException(what + " every: a whole number of days, 0-" + MAX_CARE_DAYS + " (0 or empty = no rule)");
+	}
+
+	private static Double careTemperature(String v) throws FieldPacketException {
+		v = v == null ? "" : v.trim().replace(',', '.');
+		if (v.isEmpty()) return null;
+		try {
+			double t = Double.parseDouble(v);
+			if (t >= -20 && t <= 60) return Math.round(t * 10) / 10.0;
+		} catch (NumberFormatException e) {
+			// below
+		}
+		throw new FieldPacketException("irrigate when it is at least: degrees C, -20 to 60 (empty = no rule)");
+	}
+
+	// Today's highest forecast temperature (FieldPacketReceiverWriter.noteDayTemperature, from Annabelle's "Weather
+	// Forecast" dene): {"Date": "yyyy-MM-dd", "Max", "Noted"}, or null when there is none for today.
+	public static JSONObject dayTemperature(FieldPacketSettings s) {
+		File f = new File(s.root, DAY_TEMPERATURE_FILE);
+		try {
+			JSONObject d = f.isFile() ? readJson(f) : null;
+			return d != null && d.has("Max") && java.time.LocalDate.now().toString().equals(d.optString("Date")) ? d : null;
+		} catch (Exception e) {
+			return null;
+		}
+	}
+
+	// The highest of today's forecast seen so far is kept: the forecast drops the hours already gone, and a hot day
+	// must stay hot in the evening. Returns true when the file changed.
+	public static boolean noteDayTemperature(FieldPacketSettings s, double max) throws IOException {
+		String today = java.time.LocalDate.now().toString();
+		JSONObject d = dayTemperature(s);
+		if (d != null && d.optDouble("Max", -999) >= max) return false;
+		FieldPacketStore.writeJson(new File(s.root, DAY_TEMPERATURE_FILE), new JSONObject().put("Date", today).put("Max", Math.round(max * 10) / 10.0).put("Noted", now()));
+		return true;
+	}
+
+	// The care colour of an area (2026-12-18): for irrigation and for fertilizing, when the area has a rule of N days,
+	// the days since its plant or bed that went longest without it (whole calendar days on Annabelle's clock, as the
+	// cards' "Last irrigation 5 days ago"): up to N green, up to 2N yellow, more red - and red when one never had it.
+	// The temperature rule: when today's forecast (day: dayTemperature, or null) reaches "Irrigate At Temperature",
+	// every plant and bed must have been irrigated today - green when they all were, red otherwise.
+	// The area's Status is the worst of them ("" when there is no rule, or no plant or bed in the area).
+	//   {"Irrigate Every Days"?, "Fertilize Every Days"?, "Irrigate At Temperature"?, "Irrigated"?: {"Days"|null, "Status",
+	//    "Never"?: n}, "Fertilized"?: {...}, "Hot Day"?: {"Max", "Status", "Not Today": n}, "Status": "green"|"yellow"|"red"|""}
+	public static JSONObject areaCare(JSONObject area, List<JSONObject> subjects, JSONObject day) {
+		JSONObject out = new JSONObject();
+		List<JSONObject> here = new ArrayList<JSONObject>();
+		for (JSONObject r : subjects) if (area.optString("Name").equals(r.optString("Area"))) here.add(r);
+		String worst = "";
+		String[][] kinds = { { "Irrigated", "Irrigate Every Days" }, { "Fertilized", "Fertilize Every Days" } };
+		for (String[] k : kinds) {
+			int every = area.optInt(k[1], 0);
+			if (every <= 0) continue;
+			out.put(k[1], every);
+			if (here.isEmpty()) continue;
+			long days = -1;
+			int never = 0;
+			for (JSONObject r : here) {
+				long d = daysSince(r, k[0]);
+				if (d < 0) never++;
+				else days = Math.max(days, d);
+			}
+			String st = never > 0 || days > 2L * every ? "red" : days > every ? "yellow" : "green";
+			JSONObject x = new JSONObject().put("Status", st).put("Days", days < 0 ? JSONObject.NULL : (Object) days);
+			if (never > 0) x.put("Never", never);
+			out.put(k[0], x);
+			worst = worse(worst, st);
+		}
+		double hot = area.optDouble("Irrigate At Temperature", Double.NaN);
+		if (!Double.isNaN(hot)) {
+			out.put("Irrigate At Temperature", hot);
+			double max = day == null ? Double.NaN : day.optDouble("Max", Double.NaN);
+			if (Double.isNaN(max)) out.put("No Forecast", true);
+			if (!here.isEmpty() && !Double.isNaN(max) && max >= hot) {
+				int notToday = 0;
+				for (JSONObject r : here) if (daysSince(r, "Irrigated") != 0) notToday++;
+				String st = notToday > 0 ? "red" : "green";
+				out.put("Hot Day", new JSONObject().put("Max", max).put("Status", st).put("Not Today", notToday));
+				worst = worse(worst, st);
+			}
+		}
+		return out.put("Status", worst);
+	}
+
+	private static String worse(String a, String b) {
+		java.util.List<String> order = Arrays.asList("", "green", "yellow", "red");
+		return order.indexOf(b) > order.indexOf(a) ? b : a;
+	}
+
+	// whole days since the subject's latest care of this kind, -1 when there is none
+	static long daysSince(JSONObject r, String kind) {
+		JSONArray care = r.optJSONArray("Care");
+		String latest = "";
+		for (int i = 0; care != null && i < care.length(); i++) {
+			JSONObject c = care.getJSONObject(i);
+			if (kind.equals(c.optString("Kind")) && c.optString("Time").compareTo(latest) > 0) latest = c.optString("Time");
+		}
+		if (latest.length() < 10) return -1;
+		try {
+			return Math.max(0, java.time.temporal.ChronoUnit.DAYS.between(java.time.LocalDate.parse(latest.substring(0, 10)), java.time.LocalDate.now()));
+		} catch (java.time.format.DateTimeParseException e) {
+			return -1;
+		}
+	}
+
 	// The area's subjects stay, with no area (they show under "Not in an area").
 	public static void deleteArea(FieldPacketSettings s, String name) throws IOException, FieldPacketException {
 		synchronized (FieldPacketStore.RECORD_LOCK) {
@@ -231,6 +373,28 @@ public class FieldSubjects {
 			visits.put(visit);
 			r.put("Last Updated", now());
 			FieldPacketStore.writeJson(f, r);
+		}
+	}
+
+	// A photo of a plant or bed from the camera button (2026-12-18, Ari: "walking by a plant I notice something but I
+	// don't have Paula"): a visit of its own - the photo and a note, no readings - which FieldRecordAnalyzer then sends
+	// to Claude like any visit not analysed yet. Packet Id "photo-<8 hex>", Packet Type "Photo".
+	public static String addPhotoVisit(FieldPacketSettings s, String recordId, byte[] jpeg, String note, String takenAt) throws IOException, FieldPacketException {
+		if (jpeg == null) throw new FieldPacketException("no photo came with it - send it again");
+		FieldInputs.checkJpeg(jpeg);
+		synchronized (FieldPacketStore.RECORD_LOCK) {
+			File f = recordFile(s, recordId);
+			if (f == null) throw new FieldPacketException("no plant or bed " + recordId);
+			String id = "photo-" + String.format("%08x", new java.security.SecureRandom().nextInt());
+			String file = id + "_photo_1.jpg";
+			Files.write(new File(f.getParentFile(), file).toPath(), jpeg);
+			String when = takenAt == null || takenAt.isEmpty() ? java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS).toString() : takenAt;
+			JSONObject visit = new JSONObject().put("Packet Id", id).put("Packet Type", "Photo").put("Sender", "Field Records page")
+					.put("Visit Time", when).put("Received", now()).put("Note", note == null ? "" : note.trim())
+					.put("Readings", new JSONArray()).put("Photos", new JSONArray().put(new JSONObject().put("File", file).put("Taken At", when)))
+					.put("Analyses", new JSONArray()).put("Follow Ups", new JSONArray());
+			addVisit(s, recordId, visit, null);
+			return recordId + ": photo added" + (note == null || note.trim().isEmpty() ? "" : " with a note") + "; Claude looks at it next (when Analysis is on)";
 		}
 	}
 

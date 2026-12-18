@@ -13,6 +13,9 @@ import org.json.JSONObject;
  *   {"Action": "createArea",     "Name"}
  *   {"Action": "renameArea",     "Name", "New Name"}
  *   {"Action": "deleteArea",     "Name"}                       its plants and beds stay, with no area
+ *   {"Action": "setAreaCare",    "Name", "Irrigate Every Days", "Fertilize Every Days", "Irrigate At Temperature"}   the
+ *                                area's settings (2026-12-18): how often it should be irrigated / fertilized ("" or 0 =
+ *                                no rule), and the forecast degrees C that make a day need irrigating. They colour its pill
  *   {"Action": "fileArrival",    "Arrival Id", "Record Id"}    into an existing plant or bed, or
  *   {"Action": "fileArrival",    "Arrival Id", "Name", "Type": "Plant"|"Bed", "Area"}   into a new one
  *   {"Action": "fileArrivals",   "Arrivals": [{"Arrival Id", "Name"}], "Type", "Area", "Create Area"?}   several, each
@@ -36,6 +39,8 @@ import org.json.JSONObject;
  *   {"Action": "saveInput",      "Input Id", "Kind", "Name", "Brand", "Form", "Unit", "NPK", "Nutrients",
  *                                "Label Rate", "Description"}  checked by the farmer: Ready
  *   {"Action": "deleteInput",    "Input Id"}                   kept in inputs-deleted/
+ *   {"Action": "addPlantPhoto",  "Record Id", "Photo", "Note", "Taken At"}   a photo of a plant or bed from the camera
+ *                                button (2026-12-18, /fieldplantphoto): a visit of its own, no readings, for Claude to analyse
  *   {"Action": "careArea",       "Area", "Kind", "Litres" | "Inputs", "Time", "Note"}   the same care on every plant
  *                                and bed in the area (2026-12-11), one round, all or nothing
  *   {"Action": "startChat",      "Record Id"}                  a chat with Claude about it (FieldChats, 2026-12-05);
@@ -44,7 +49,7 @@ import org.json.JSONObject;
 public class FieldRecordActions {
 
 	public static final String[] ACTIONS = { "createArea", "renameArea", "deleteArea", "fileArrival", "discardArrival", "moveSubject", "deleteSubject", "setAnalysis", "addCredit", "setBalance",
-			"addInput", "addInputPhoto", "identifyInput", "saveInput", "deleteInput", "addCare", "deleteCare", "setSize", "fileArrivals", "renameSubject", "startChat", "careArea" };
+			"addInput", "addInputPhoto", "identifyInput", "saveInput", "deleteInput", "addCare", "deleteCare", "setSize", "fileArrivals", "renameSubject", "startChat", "careArea", "setAreaCare", "addPlantPhoto" };
 	// the photo an input action brought, in the inbox beside it (FieldPacketListener.handleInputPhoto)
 	public static final String PHOTO_PATTERN = "act-[0-9a-f-]{36}\\.jpg";
 	public static final String KEY_FILE = "anthropic.key";
@@ -112,6 +117,13 @@ public class FieldRecordActions {
 		case "deleteArea":
 			FieldSubjects.deleteArea(s, a.optString("Name"));
 			return "Area " + a.optString("Name") + " deleted; its plants and beds have no area now";
+		case "setAreaCare": {
+			FieldSubjects.setAreaCare(s, a.optString("Name"), a.optString("Irrigate Every Days", ""), a.optString("Fertilize Every Days", ""), a.optString("Irrigate At Temperature", ""));
+			String irr = a.optString("Irrigate Every Days", "").trim(), fert = a.optString("Fertilize Every Days", "").trim(), hot = a.optString("Irrigate At Temperature", "").trim();
+			return "Area " + a.optString("Name") + ": irrigate " + (irr.isEmpty() || irr.equals("0") ? "- no rule" : "every " + irr + " days")
+					+ (hot.isEmpty() ? "" : ", and on days of " + hot + " C or more")
+					+ ", fertilize " + (fert.isEmpty() || fert.equals("0") ? "- no rule" : "every " + fert + " days");
+		}
 		case "fileArrival": {
 			String id = FieldSubjects.fileArrival(s, a.optString("Arrival Id"), a.optString("Record Id", ""), a.optString("Name"), a.optString("Type"), a.optString("Area", ""));
 			return "Filed into " + id;
@@ -140,6 +152,11 @@ public class FieldRecordActions {
 		case "deleteInput":
 			FieldInputs.delete(s, a.optString("Input Id"));
 			return a.optString("Input Id") + ": deleted (kept in inputs-deleted/)";
+		case "addPlantPhoto": {
+			String r = FieldSubjects.addPhotoVisit(s, a.optString("Record Id"), photo(s, a), a.optString("Note", ""), a.optString("Taken At", ""));
+			deletePhoto(s, a);
+			return r;
+		}
 		case "addCare":
 			return FieldSubjects.addCare(s, a.optString("Record Id"), a);
 		case "careArea":

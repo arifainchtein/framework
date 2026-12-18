@@ -20,6 +20,8 @@ import com.sun.net.httpserver.HttpExchange;
  *   GET /fieldrecords/area/<area>/           one area: its plants and beds; rename / delete the area
  *   GET /fieldrecords/arrivals/              visits waiting to be filed, each with a File form
  *   GET /fieldrecords/arrivals/<id>/<photo>
+ *   GET /fieldrecords/settings/              the areas' settings (2026-12-18): irrigate / fertilize every N days, which
+ *                                            colour each area's pill on the Home page (the pill row's cog)
  *   GET /fieldrecords/new-area               just the "+ Area" form (the pill of that name)
  *   GET /fieldrecords/subjects.json          {"Areas": [..], "Subjects": [{"Record Id","Name","Type","Area","Visits","Last Visit",
  *                                            "Size","Recommendation"?,"Last Irrigated"?,"Last Fertilized"?}], "Inputs": [..], "Arrivals"}
@@ -60,8 +62,11 @@ public class FieldRecordPages {
 			+ ".tb{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:4px 0 10px}.tb h1{margin:0}"
 			+ ".tbb{display:flex;gap:6px}.tbb a{text-decoration:none;font-size:14px;font-weight:600;padding:6px 12px;border-radius:999px;border:1px solid var(--line);color:var(--fg);background:var(--card)}"
 			+ ".tbb a.on{background:var(--link);border-color:var(--link);color:#fff}"
-			+ ".cb{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.cbad{font-size:12px;font-weight:600;padding:3px 10px;border-radius:999px;border:0;cursor:pointer;color:#fff;background:var(--muted)}"
-			+ ".cbad.irr{background:#1971c2}.cbad.rec{background:var(--link)}"
+			// the care buttons (2026-12-18, Ari: they looked like the "Last irrigation" labels above them): square-ish, solid,
+			// an icon each, raised - the labels stay pale round pills
+			+ ".cb{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}.cbad{display:inline-flex;align-items:center;gap:6px;font-size:14px;font-weight:600;padding:8px 12px;border-radius:6px;border:0;cursor:pointer;"
+			+ "color:#fff;background:#7a4f24;box-shadow:0 1px 2px rgba(0,0,0,.3),inset 0 -2px 0 rgba(0,0,0,.18)}.cbad:hover{filter:brightness(1.1)}.cbad:active{transform:translateY(1px);box-shadow:inset 0 1px 2px rgba(0,0,0,.3)}"
+			+ ".cbad svg{width:17px;height:17px;flex:0 0 auto}.cbad.irr{background:#1971c2}.cbad.rec{background:var(--link)}.cbad.cam{background:#495057}"
 			+ "dialog{border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);width:min(520px,92vw);box-sizing:border-box;overflow-x:hidden}div.fer{min-width:0}@media(max-width:560px){dialog .fi{grid-template-columns:minmax(0,1fr);gap:2px}dialog .fi label{padding-top:6px}}dialog::backdrop{background:rgba(0,0,0,.4)}"
 			+ ".row{display:flex;gap:6px;margin-bottom:6px}.fi .row .in{flex:1 1 auto;width:auto;min-width:0}.fi .row .amt,.fi .row .un{flex:0 0 72px;width:72px}"
 			+ "#frQ{position:fixed;right:10px;bottom:10px;max-width:min(440px,92vw);max-height:45vh;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:13px;box-shadow:0 2px 12px rgba(0,0,0,.25);z-index:50}"
@@ -73,6 +78,9 @@ public class FieldRecordPages {
 			+ "#frLb img{max-width:96vw;max-height:90vh;object-fit:contain;border-radius:6px}#frLb .x{position:absolute;top:8px;right:16px;color:#fff;font-size:36px;line-height:1}"
 			+ ".chm{margin:8px 0;padding:8px 10px;border-radius:10px;white-space:pre-wrap;max-width:92%}.chm.u{background:var(--link);color:#fff;margin-left:auto;width:fit-content}"
 			+ ".chm.a{background:var(--bg);border:1px solid var(--line)}.chm.f{opacity:.6}#frChatBox textarea{width:100%;box-sizing:border-box}"
+			// an area's care colour (2026-12-18, FieldSubjects.areaCare)
+			+ ".st{display:inline-block;padding:2px 9px;border-radius:99px;font-size:13px;font-weight:600;color:#fff;margin:0 4px 4px 0}.st.green{background:#2f9e44}.st.yellow{background:#f0b400;color:#3b2f00}.st.red{background:#d9480f}.st.none{background:var(--muted)}"
+			+ ".acf input[type=number]{width:70px}"
 			+ "</style>";
 
 	// Every form here: fields + a code -> POST /fieldaction. Since 2026-12-04 nothing waits for the Async Cycle: the action
@@ -82,13 +90,13 @@ public class FieldRecordPages {
 	// The code box is always empty when a page opens (2026-12-04, Ari: a remembered code was easy to miss, and was
 	// refused); a code typed on the page is used for every action there, for 12 minutes (the ESP32 takes them up to 15).
 	private static final String SCRIPT = "<script>"
-			+ "function frCode(){var c=document.getElementById('frCode'),d=document.getElementById('frCode2');var box=(d&&d.value.trim())?d:c;var v=box?box.value.trim():'';"
+			+ "function frCode(){var c=document.getElementById('frCode'),d=document.getElementById('frCode2'),e=document.getElementById('frCode3');var box=(e&&e.value.trim())?e:(d&&d.value.trim())?d:c;var v=box?box.value.trim():'';"
 			+ "if(!/^\\d{6}$/.test(v)){alert('Type the 6-digit code first - the code box is empty.');var hid=box&&box.closest('[hidden]');if(hid)hid.hidden=false;if(box){box.focus();box.scrollIntoView({block:'center'})}return null;}"
-			+ "if(window.frCodeAt&&Date.now()-window.frCodeAt>720000){alert('That code was typed more than 12 minutes ago - Annabelle would refuse it. Type the code showing now.');[c,d].forEach(function(e){if(e)e.value=''});if(box)box.focus();return null;}"
+			+ "if(window.frCodeAt&&Date.now()-window.frCodeAt>720000){alert('That code was typed more than 12 minutes ago - Annabelle would refuse it. Type the code showing now.');[c,d,e].forEach(function(x){if(x)x.value=''});if(box)box.focus();return null;}"
 			+ "return v;}"
 			+ "function frLabel(a){var n=a.Name||'';switch(a.Action){case 'createArea':return 'Make area '+n;case 'renameArea':return 'Rename area '+n+' to '+(a['New Name']||'');case 'deleteArea':return 'Delete area '+n;"
 			+ "case 'fileArrival':return n?'File '+n+' as new'+(a.Area?' in '+a.Area:''):'File a visit';case 'fileArrivals':return 'File '+(a.Arrivals||[]).length+' visits';"
-			+ "case 'discardArrival':return 'Discard a visit';case 'addCare':case 'careArea':var t=document.getElementById('frCareT');return t?t.textContent:a.Kind;case 'setAnalysis':return 'Analysis settings';"
+			+ "case 'discardArrival':return 'Discard a visit';case 'addCare':case 'careArea':var t=document.getElementById('frCareT');return t?t.textContent:a.Kind;case 'setAnalysis':return 'Analysis settings';case 'setAreaCare':return 'Settings of '+n;"
 			+ "case 'moveSubject':return 'Move to '+(a.Area||'no area');case 'renameSubject':return 'Rename to '+(a.Name||'');case 'setSize':return 'Size '+(a.Size||'');case 'startChat':return 'Start a chat';default:return a.Action;}}"
 			+ "function frQ(){try{return JSON.parse(localStorage.getItem('frQueue')||'[]')}catch(e){return []}}"
 			+ "function frQSave(q){try{localStorage.setItem('frQueue',JSON.stringify(q))}catch(e){}}"
@@ -157,7 +165,7 @@ public class FieldRecordPages {
 			+ "frQAdd(j['Action Id'],inputId?'Another photo of an input':'A new input from its photo','input');if(m)m.textContent='Queued - Annabelle checks the code, then Claude reads the label. You can carry on.';})"
 			+ ".catch(function(){if(m)m.textContent='Could not reach the receiver.'});},'image/jpeg',0.85);};"
 			+ "img.onerror=function(){if(m)m.textContent='That photo cannot be read here - try a JPEG.';};img.src=URL.createObjectURL(f);return false;}"
-			+ "document.addEventListener('DOMContentLoaded',function(){['frCode','frCode2'].forEach(function(i){var c=document.getElementById(i);if(c){c.value='';c.addEventListener('input',function(){window.frCodeAt=Date.now()})}});frQDraw();frQPoll();});"
+			+ "document.addEventListener('DOMContentLoaded',function(){['frCode','frCode2','frCode3'].forEach(function(i){var c=document.getElementById(i);if(c){c.value='';c.addEventListener('input',function(){window.frCodeAt=Date.now()})}});frQDraw();frQPoll();});"
 			// the Irrigate / Fertilize popup (careDialog)
 			+ "function frPad(n){return(n<10?'0':'')+n}"
 			+ "function frCare(kind,id,name,litres){var d=document.getElementById('frCareD');if(!d)return;var f=d.querySelector('form');f.dataset.kind=kind;f.dataset.id=id;f.dataset.area='';"
@@ -176,6 +184,18 @@ public class FieldRecordPages {
 			+ "if(!i)return;if(!(n>0)){bad=true;return;}a.Inputs.push({'Input Id':i,Amount:n,Unit:r.querySelector('.un').value})});"
 			+ "if(bad){alert('Give an amount for each fertilizer.');return false;}if(!a.Inputs.length){alert('Choose a fertilizer.');return false;}}"
 			+ "return frAct(a,'frCareMsg');}"
+			// the camera button (2026-12-18): a photo of a plant or bed, and a note, -> /fieldplantphoto -> a visit Claude analyses
+			+ "function frShot(id,name){var d=document.getElementById('frShotD');if(!d)return false;var f=d.querySelector('form');f.dataset.id=id;f.dataset.name=name;f.reset();"
+			+ "document.getElementById('frShotT').textContent='Photo of '+name;document.getElementById('frShotMsg').textContent='';d.showModal();return false;}"
+			+ "function frShotSend(f){var code=frCode();if(!code)return false;var file=f.photo.files[0],m=document.getElementById('frShotMsg');"
+			+ "if(!file){alert('Take or choose a photo first.');return false;}var b=f.querySelector('button');b.disabled=true;m.textContent='Getting the photo ready...';"
+			+ "var img=new Image();img.onload=function(){var k=Math.min(1,1600/Math.max(img.width,img.height));var c=document.createElement('canvas');"
+			+ "c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(img.src);"
+			+ "c.toBlob(function(blob){m.textContent='Sending...';fetch('/fieldplantphoto?record='+encodeURIComponent(f.dataset.id)+'&note='+encodeURIComponent(f.note.value),{method:'POST',headers:{'X-Totp-Code':code,'Content-Type':'image/jpeg'},body:blob})"
+			+ ".then(function(r){return r.json()}).then(function(j){b.disabled=false;if(j.Status!=='Received'){m.textContent='Not sent: '+(j.Reason||j.Status);return;}"
+			+ "frQAdd(j['Action Id'],'Photo of '+f.dataset.name);m.textContent='Queued - Annabelle adds it at the next Async Cycle, then Claude looks at it.';setTimeout(function(){f.closest('dialog').close()},900);})"
+			+ ".catch(function(){b.disabled=false;m.textContent='Could not reach the receiver.'});},'image/jpeg',0.85);};"
+			+ "img.onerror=function(){b.disabled=false;m.textContent='That photo cannot be read here - try a JPEG.';};img.src=URL.createObjectURL(file);return false;}"
 			+ "</script>";
 
 	private static final String CODE_BOX = "<form onsubmit=\"return false\"><label class=\"m\" for=\"frCode\">6-digit code (for changes)</label>"
@@ -277,6 +297,14 @@ public class FieldRecordPages {
 			}
 			return;
 		}
+		if (path.equals("/settings")) {
+			redirect(ex, "/fieldrecords/settings/");
+			return;
+		}
+		if (path.equals("/settings/")) {
+			html(ex, 200, areaSettingsPage());
+			return;
+		}
 		if (path.equals("/new-area")) {
 			html(ex, 200, page("+ Area", "<h1>New area</h1>" + CODE_BOX + newAreaForm()));
 			return;
@@ -358,13 +386,17 @@ public class FieldRecordPages {
 		List<JSONObject> here = new ArrayList<JSONObject>();
 		for (JSONObject r : FieldSubjects.subjects(settings)) if (area.equals(r.optString("Area"))) here.add(r);
 		int n = here.size();
+		JSONObject areaJson = null;
+		JSONArray all = FieldSubjects.areas(settings);
+		for (int i = 0; i < all.length(); i++) if (all.getJSONObject(i).optString("Name").equals(area)) areaJson = all.getJSONObject(i);
+		if (areaJson != null) sb.append(careStatus(FieldSubjects.areaCare(areaJson, here, FieldSubjects.dayTemperature(settings))));
 		if (n > 0) {
 			// whole-area care (2026-12-11): one action, an entry on every plant and bed here, all or nothing;
 			// at the top of the page (2026-12-14, Ari: at the bottom it was lost below the plant cards)
 			String aj = jsString(area);
 			sb.append("<div class=\"card\"><h2>Every ").append(n == 1 ? "plant" : n + " plants and beds").append(" in ").append(esc(area)).append("</h2><div class=\"cb\">")
-					.append("<button class=\"cbad irr\" onclick=\"return frCareArea('Irrigated',").append(aj).append(",").append(n).append(")\">Irrigate all</button>")
-					.append("<button class=\"cbad\" onclick=\"return frCareArea('Fertilized',").append(aj).append(",").append(n).append(")\">Fertilize all</button>")
+					.append("<button class=\"cbad irr\" onclick=\"return frCareArea('Irrigated',").append(aj).append(",").append(n).append(")\">").append(ICON_DROP).append("Irrigate all</button>")
+					.append("<button class=\"cbad\" onclick=\"return frCareArea('Fertilized',").append(aj).append(",").append(n).append(")\">").append(ICON_SPROUT).append("Fertilize all</button>")
 					.append("</div><div class=\"m\">The same litres (or fertilizer) recorded on each one.</div></div>");
 		}
 		for (JSONObject r : here) sb.append(subjectCard(r));
@@ -374,7 +406,9 @@ public class FieldRecordPages {
 		sb.append("<div class=\"card\"><h2>Change this area</h2>").append(CODE_BOX)
 				.append("<form onsubmit=\"return frAct({Action:'renameArea',Name:").append(a).append(",'New Name':this.n.value},'frArea')\"><input name=\"n\" value=\"").append(esc(area)).append("\" maxlength=\"40\"><button>Rename</button></form>")
 				.append("<form onsubmit=\"return confirm('Delete the area? Its plants and beds stay, with no area.') && frAct({Action:'deleteArea',Name:").append(a).append("},'frArea')\"><button class=\"sec\">Delete area</button></form>")
-				.append("<div id=\"frArea\" class=\"msg\"></div></div>");
+				.append("<div id=\"frArea\" class=\"msg\"></div>");
+		if (areaJson != null) sb.append(areaCareForm(areaJson, "frArea"));
+		sb.append("</div>");
 		return page(area, sb.toString());
 	}
 
@@ -991,7 +1025,83 @@ public class FieldRecordPages {
 					.put("Kind", in.optString("Kind")).put("Unit", unit).put("Label Rate", in.optString("Label Rate")));
 		}
 		// Arrivals: how many visits wait to be filed (the Home page's "Arrivals (n)" pill, 2026-12-03)
-		return new JSONObject().put("Areas", areas).put("Subjects", subjects).put("Inputs", inputs).put("Arrivals", FieldSubjects.arrivals(settings).size()).toString();
+		// each area's care colour, for its pill on the Home page (2026-12-18): {"<area>": FieldSubjects.areaCare}
+		JSONObject care = new JSONObject();
+		List<JSONObject> all = FieldSubjects.subjects(settings);
+		JSONObject day = FieldSubjects.dayTemperature(settings);
+		for (int i = 0; i < a.length(); i++) care.put(a.getJSONObject(i).optString("Name"), FieldSubjects.areaCare(a.getJSONObject(i), all, day));
+		return new JSONObject().put("Areas", areas).put("Subjects", subjects).put("Inputs", inputs).put("Arrivals", FieldSubjects.arrivals(settings).size())
+				.put("Area Care", care).toString();
+	}
+
+	// ---------------------------------------------------------------- area settings (2026-12-18)
+
+	// The areas' settings (the Home page's cog): for each area how often it should be irrigated and fertilized. Its pill
+	// is green while every plant and bed in it had it within that many days, yellow up to twice that, red after - the
+	// worse of irrigation and fertilizing.
+	private String areaSettingsPage() throws IOException {
+		StringBuilder sb = new StringBuilder("<nav><a href=\"/fieldrecords/\">Field Records</a></nav><h1>Area settings</h1>")
+				.append("<p class=\"m\">How often each area should be irrigated and fertilized. Its pill on the Home page is <span class=\"st green\">green</span> while ")
+				.append("every plant and bed in it had it within that many days, <span class=\"st yellow\">yellow</span> up to twice that, <span class=\"st red\">red</span> after ")
+				.append("(or when one never had it). On a day whose forecast reaches the temperature you give, every plant and bed must be irrigated that day, ")
+				.append("or the pill is red. The pill shows the worst of these. Leave a box empty for no rule.</p>");
+		JSONObject day = FieldSubjects.dayTemperature(settings);
+		sb.append("<p class=\"m\">").append(day == null ? "No forecast for today yet." : "Today's forecast reaches " + deg(day.optDouble("Max")) + " &deg;C.").append("</p>").append(CODE_BOX);
+		JSONArray areas = FieldSubjects.areas(settings);
+		List<JSONObject> subjects = FieldSubjects.subjects(settings);
+		for (int i = 0; i < areas.length(); i++) {
+			JSONObject a = areas.getJSONObject(i);
+			String name = a.optString("Name"), msg = "frAc" + i;
+			sb.append("<div class=\"card\" id=\"area-").append(esc(name.replace(' ', '-'))).append("\"><h2><a href=\"/fieldrecords/area/").append(enc(name)).append("/\">")
+					.append(esc(name)).append("</a></h2>").append(careStatus(FieldSubjects.areaCare(a, subjects, day)))
+					.append(areaCareForm(a, msg)).append("<div id=\"").append(msg).append("\" class=\"msg\"></div></div>");
+		}
+		if (areas.length() == 0) sb.append("<p class=\"m\">No areas yet.</p>");
+		return page("Area settings", sb.toString());
+	}
+
+	private static String areaCareForm(JSONObject area, String msgId) {
+		String a = jsString(area.optString("Name"));
+		int irr = area.optInt("Irrigate Every Days", 0), fert = area.optInt("Fertilize Every Days", 0);
+		String hot = area.has("Irrigate At Temperature") ? String.valueOf(area.optDouble("Irrigate At Temperature")).replaceAll("\\.0$", "") : "";
+		return "<form class=\"acf\" onsubmit=\"return frAct({Action:'setAreaCare',Name:" + a + ",'Irrigate Every Days':this.i.value,'Fertilize Every Days':this.f.value,'Irrigate At Temperature':this.t.value},'" + msgId + "')\">"
+				+ "<label class=\"m\">Irrigate every</label><input name=\"i\" type=\"number\" min=\"0\" max=\"" + FieldSubjects.MAX_CARE_DAYS + "\" value=\"" + (irr > 0 ? irr : "") + "\"><span class=\"m\">days</span>"
+				+ "<label class=\"m\" style=\"margin-left:8px\">and when it is &ge;</label><input name=\"t\" type=\"number\" step=\"0.5\" min=\"-20\" max=\"60\" value=\"" + hot + "\"><span class=\"m\">&deg;C</span>"
+				+ "<label class=\"m\" style=\"margin-left:8px\">Fertilize every</label><input name=\"f\" type=\"number\" min=\"0\" max=\"" + FieldSubjects.MAX_CARE_DAYS + "\" value=\"" + (fert > 0 ? fert : "") + "\"><span class=\"m\">days</span>"
+				+ "<button>Save</button></form>";
+	}
+
+	private static String deg(double t) {
+		return t == Math.rint(t) ? String.valueOf((long) t) : String.valueOf(t);
+	}
+
+	// "Irrigated 2 days ago (every 3)" etc., coloured as the pill is
+	private static String careStatus(JSONObject care) {
+		StringBuilder sb = new StringBuilder();
+		String[][] kinds = { { "Irrigated", "Irrigate Every Days", "Irrigated" }, { "Fertilized", "Fertilize Every Days", "Fertilized" } };
+		for (String[] k : kinds) {
+			JSONObject x = care.optJSONObject(k[0]);
+			if (x == null) continue;
+			Object d = x.opt("Days");
+			String when = d == null || d == JSONObject.NULL ? "never" : ((Number) d).longValue() == 0 ? "today" : ((Number) d).longValue() == 1 ? "1 day ago" : d + " days ago";
+			if (x.optInt("Never") > 0 && d != null && d != JSONObject.NULL) when = x.optInt("Never") + " never, the rest " + when;
+			sb.append("<span class=\"st ").append(x.optString("Status")).append("\" title=\"the plant or bed that waited longest\">").append(k[2]).append(" ").append(when)
+					.append(" (every ").append(care.optInt(k[1])).append(")</span>");
+		}
+		JSONObject hot = care.optJSONObject("Hot Day");
+		if (hot != null) {
+			int n = hot.optInt("Not Today");
+			sb.append("<span class=\"st ").append(hot.optString("Status")).append("\">Hot day: ").append(deg(hot.optDouble("Max"))).append(" &deg;C forecast (&ge; ")
+					.append(deg(care.optDouble("Irrigate At Temperature"))).append(") - ").append(n == 0 ? "all irrigated today" : n + " not irrigated today").append("</span>");
+		} else if (care.has("Irrigate At Temperature")) {
+			sb.append("<span class=\"st none\">").append(care.optBoolean("No Forecast") ? "No forecast for today" : "Not a hot day")
+					.append(" (irrigate when &ge; ").append(deg(care.optDouble("Irrigate At Temperature"))).append(" &deg;C)</span>");
+		}
+		if (sb.length() == 0) {
+			boolean rule = care.has("Irrigate Every Days") || care.has("Fertilize Every Days") || care.has("Irrigate At Temperature");
+			return "<div class=\"m\">" + (rule ? "No plants or beds here yet, so no colour." : "No care rule: the pill keeps its usual colour.") + "</div>";
+		}
+		return "<div>" + sb + "</div>";
 	}
 
 	// ---------------------------------------------------------------- pieces
@@ -1034,7 +1144,14 @@ public class FieldRecordPages {
 		return l == Math.rint(l) ? String.valueOf((long) l) : String.valueOf(Math.round(l * 10) / 10.0);
 	}
 
-	// "Irrigate X L" (X from Claude) and "Fertilize" (green when Claude recommends it); each opens the popup.
+	// the care buttons' icons (2026-12-18)
+	private static final String SVG = "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\">";
+	private static final String ICON_DROP = SVG + "<path d=\"M12 2.7c-3.5 4.5-6.3 8.2-6.3 11.6a6.3 6.3 0 0 0 12.6 0c0-3.4-2.8-7.1-6.3-11.6z\"/></svg>";
+	private static final String ICON_SPROUT = SVG + "<path d=\"M12 21v-9\"/><path d=\"M12 12C12 7.6 9 5 4 5c0 4.4 3 7 8 7z\"/><path d=\"M12 14c0-3.9 2.7-6.2 7.5-6.2 0 3.9-2.7 6.2-7.5 6.2z\"/></svg>";
+	private static final String ICON_CAMERA = SVG + "<path d=\"M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z\"/><circle cx=\"12\" cy=\"13.5\" r=\"3.5\"/></svg>";
+
+	// "Irrigate X L" (X from Claude), "Fertilize" (green when Claude recommends it) - each opens the care popup - and
+	// "Photo" (2026-12-18), the camera: a photo and a note for Claude, without Paula.
 	private static String careBadges(JSONObject r) {
 		JSONObject rec = recommendation(r);
 		double l = rec == null ? Double.NaN : rec.optDouble("Irrigate Litres", Double.NaN);
@@ -1042,8 +1159,9 @@ public class FieldRecordPages {
 		String id = jsString(r.optString("Record Id")), name = jsString(r.optString("Plant"));
 		String why = rec == null ? "" : rec.optString("Why");
 		return "<div class=\"cb\"><button class=\"cbad irr\" title=\"" + esc(why.isEmpty() ? "Record a watering" : why) + "\" onclick=\"return frCare('Irrigated'," + id + "," + name + ","
-				+ (Double.isNaN(l) ? "null" : litres(l)) + ")\">Irrigate" + (Double.isNaN(l) ? "" : " " + litres(l) + " L") + "</button>"
-				+ "<button class=\"cbad" + (fert ? " rec" : "") + "\" title=\"" + esc(fert ? "Claude recommends feeding" + (why.isEmpty() ? "" : ": " + why) : "Record a feed") + "\" onclick=\"return frCare('Fertilized'," + id + "," + name + ",null)\">Fertilize</button></div>";
+				+ (Double.isNaN(l) ? "null" : litres(l)) + ")\">" + ICON_DROP + "Irrigate" + (Double.isNaN(l) ? "" : " " + litres(l) + " L") + "</button>"
+				+ "<button class=\"cbad" + (fert ? " rec" : "") + "\" title=\"" + esc(fert ? "Claude recommends feeding" + (why.isEmpty() ? "" : ": " + why) : "Record a feed") + "\" onclick=\"return frCare('Fertilized'," + id + "," + name + ",null)\">" + ICON_SPROUT + "Fertilize</button>"
+				+ "<button class=\"cbad cam\" title=\"Take a photo of it for Claude to look at\" onclick=\"return frShot(" + id + "," + name + ")\">" + ICON_CAMERA + "Photo</button></div>";
 	}
 
 	private static String careText(JSONObject c) {
@@ -1121,7 +1239,15 @@ public class FieldRecordPages {
 				+ "<label>Note</label><textarea name=\"note\" rows=\"2\" maxlength=\"1000\"></textarea>"
 				+ "<label for=\"frCode2\">6-digit code</label><input id=\"frCode2\" inputmode=\"numeric\" maxlength=\"6\" autocomplete=\"one-time-code\"></div>"
 				+ "<div class=\"cb\"><button>Save</button><button type=\"button\" class=\"sec\" onclick=\"this.closest('dialog').close()\">Cancel</button></div>"
-				+ "<div id=\"frCareMsg\" class=\"msg\"></div></form></dialog>";
+				+ "<div id=\"frCareMsg\" class=\"msg\"></div></form></dialog>"
+				// the camera button's popup (2026-12-18): capture opens the phone's camera; a computer offers a file
+				+ "<dialog id=\"frShotD\"><form onsubmit=\"return frShotSend(this)\" style=\"display:block\"><h2 id=\"frShotT\"></h2><div class=\"fi\">"
+				+ "<label>Photo</label><input name=\"photo\" type=\"file\" accept=\"image/*\" capture=\"environment\">"
+				+ "<label>What you noticed</label><textarea name=\"note\" rows=\"3\" maxlength=\"1000\" placeholder=\"e.g. yellow spots on the new leaves\"></textarea>"
+				+ "<label for=\"frCode3\">6-digit code</label><input id=\"frCode3\" inputmode=\"numeric\" maxlength=\"6\" autocomplete=\"one-time-code\"></div>"
+				+ "<div class=\"m\">It becomes a visit of its own; Claude looks at the photo and your note (when Analysis is on).</div>"
+				+ "<div class=\"cb\"><button>Send</button><button type=\"button\" class=\"sec\" onclick=\"this.closest('dialog').close()\">Cancel</button></div>"
+				+ "<div id=\"frShotMsg\" class=\"msg\"></div></form></dialog>";
 	}
 
 	private static String areaSelect(String name, String selected, JSONArray areas) {

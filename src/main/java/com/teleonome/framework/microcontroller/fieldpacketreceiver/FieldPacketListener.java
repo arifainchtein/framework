@@ -33,6 +33,9 @@ import com.sun.net.httpserver.HttpServer;
  *        state, never content, so it needs no code
  *   POST /fieldinputphoto[?input=<input id>]   body: a JPEG of an input's bag (2026-12-03); makes an addInput (or,
  *        with input, addInputPhoto) action - see handleInputPhoto
+ *   POST /fieldplantphoto?record=<record id>[&note=<text>]   body: a JPEG of a plant or bed (2026-12-18, the camera
+ *        button beside Irrigate / Fertilize): makes an addPlantPhoto action - a visit with that photo, which Claude
+ *        analyses like a soil visit
  *   POST /fieldchat/<chat id>  {"Text"} - a question in a chat with Claude about a plant (2026-12-05, FieldChats); no
  *        code: the chat was started by a startChat action, which had one -> {"Status": "Thinking"} | {"Status": "Error", "Reason"}
  *   GET  /fieldrecords/...          read-only pages of the records (FieldRecordPages)
@@ -66,6 +69,7 @@ public class FieldPacketListener {
 		server.createContext("/fieldpacket", this::handlePacket);
 		server.createContext("/fieldaction", this::handleAction);
 		server.createContext("/fieldinputphoto", this::handleInputPhoto);
+		server.createContext("/fieldplantphoto", this::handleInputPhoto);
 		server.createContext("/fieldchat", this::handleChat);
 		final FieldRecordPages pages = new FieldRecordPages(settings);
 		server.createContext("/fieldrecords", ex -> {
@@ -219,9 +223,23 @@ public class FieldPacketListener {
 				return;
 			}
 			String query = ex.getRequestURI().getRawQuery() == null ? "" : ex.getRequestURI().getRawQuery();
-			String inputId = query.startsWith("input=") ? query.substring("input=".length()) : "";
+			boolean plant = ex.getRequestURI().getPath().startsWith("/fieldplantphoto");
+			String inputId = !plant && query.startsWith("input=") ? query.substring("input=".length()) : "";
 			if (!inputId.isEmpty() && !inputId.matches(FieldInputs.ID_PATTERN)) {
 				reply(ex, 400, status("Error", null, "no such input " + inputId));
+				return;
+			}
+			// a plant's photo (2026-12-18): ?record=<record id>&note=<text>
+			String recordId = "", note = "";
+			for (String kv : plant ? query.split("&") : new String[0]) {
+				int eq = kv.indexOf('=');
+				if (eq < 0) continue;
+				String v = java.net.URLDecoder.decode(kv.substring(eq + 1), "UTF-8");
+				if (kv.startsWith("record=")) recordId = v;
+				if (kv.startsWith("note=")) note = v.length() > 1000 ? v.substring(0, 1000) : v;
+			}
+			if (plant && !recordId.matches("[A-Za-z0-9_.-]+")) {
+				reply(ex, 400, status("Error", null, "which plant or bed? (?record=<record id>)"));
 				return;
 			}
 			byte[] jpeg = readBody(ex.getRequestBody(), MAX_INPUT_PHOTO_BYTES);
@@ -239,8 +257,9 @@ public class FieldPacketListener {
 			forgetOldPhotos();
 			String id = "act-" + java.util.UUID.randomUUID();
 			Files.write(new File(settings.inbox(), id + ".jpg").toPath(), jpeg);
-			JSONObject action = new JSONObject().put("Action", inputId.isEmpty() ? "addInput" : "addInputPhoto").put("Photo", id + ".jpg");
+			JSONObject action = new JSONObject().put("Action", plant ? "addPlantPhoto" : inputId.isEmpty() ? "addInput" : "addInputPhoto").put("Photo", id + ".jpg");
 			if (!inputId.isEmpty()) action.put("Input Id", inputId);
+			if (plant) action.put("Record Id", recordId).put("Note", note).put("Taken At", java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS).toString());
 			FieldPacketStore.writeCode(settings, id, code.trim());
 			File tmp = new File(settings.inbox(), id + ".part");
 			Files.write(tmp.toPath(), action.toString().getBytes(StandardCharsets.UTF_8));
