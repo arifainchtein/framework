@@ -347,14 +347,17 @@ public class FieldPacketReceiverWriter extends BufferedWriter {
 			long offset = (long) number(word(best, "Time Zone Offset"), 0);
 			java.time.LocalDate today = java.time.LocalDate.now();
 			double max = Double.NaN;
+			JSONObject days = new JSONObject();   // every day's highest, for the area calendar (2026-12-18)
 			for (int i = 0; dt >= 0 && temp >= 0 && i < rows.length(); i++) {
 				JSONArray r = rows.optJSONArray(i);
 				if (r == null) continue;
 				double t = r.optDouble(temp, Double.NaN);
 				java.time.LocalDate day = java.time.Instant.ofEpochSecond(r.optLong(dt) + offset).atZone(java.time.ZoneOffset.UTC).toLocalDate();
-				if (day.equals(today) && !Double.isNaN(t) && (Double.isNaN(max) || t > max)) max = t;
+				if (Double.isNaN(t) || day.isBefore(today)) continue;
+				if (days.optDouble(day.toString(), -999) < t) days.put(day.toString(), Math.round(t * 10) / 10.0);
+				if (day.equals(today) && (Double.isNaN(max) || t > max)) max = t;
 			}
-			if (!Double.isNaN(max) && FieldSubjects.noteDayTemperature(settings, max)) logger.info("field records: today's forecast reaches " + max + " C");
+			if (FieldSubjects.noteDayTemperature(settings, max, days) && !Double.isNaN(max)) logger.info("field records: today's forecast reaches " + max + " C");
 		} catch (Exception e) {
 			logger.debug("field records: no day temperature from the forecast: " + e.getMessage());
 		}

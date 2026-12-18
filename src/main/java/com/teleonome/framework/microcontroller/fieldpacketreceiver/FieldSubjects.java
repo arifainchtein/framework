@@ -162,13 +162,46 @@ public class FieldSubjects {
 	}
 
 	// The highest of today's forecast seen so far is kept: the forecast drops the hours already gone, and a hot day
-	// must stay hot in the evening. Returns true when the file changed.
-	public static boolean noteDayTemperature(FieldPacketSettings s, double max) throws IOException {
+	// must stay hot in the evening. forecast (2026-12-18, for the area calendar): {"yyyy-MM-dd": highest} of the days
+	// ahead, kept as "Forecast" (null: left as it is). Returns true when the file changed.
+	public static boolean noteDayTemperature(FieldPacketSettings s, double max, JSONObject forecast) throws IOException {
 		String today = java.time.LocalDate.now().toString();
 		JSONObject d = dayTemperature(s);
-		if (d != null && d.optDouble("Max", -999) >= max) return false;
-		FieldPacketStore.writeJson(new File(s.root, DAY_TEMPERATURE_FILE), new JSONObject().put("Date", today).put("Max", Math.round(max * 10) / 10.0).put("Noted", now()));
-		return true;
+		File f = new File(s.root, DAY_TEMPERATURE_FILE);
+		JSONObject old = null;
+		try {
+			old = f.isFile() ? readJson(f) : null;
+		} catch (Exception e) {
+			// written again below
+		}
+		double keep = d == null ? max : Double.isNaN(max) ? d.optDouble("Max") : Math.max(d.optDouble("Max", -999), max);
+		JSONObject out = new JSONObject().put("Date", today);
+		if (!Double.isNaN(keep)) out.put("Max", Math.round(keep * 10) / 10.0);
+		JSONObject days = forecast != null ? forecast : old != null && old.optJSONObject("Forecast") != null ? old.getJSONObject("Forecast") : null;
+		if (days != null) out.put("Forecast", days);
+		if (old != null) {
+			JSONObject was = new JSONObject(old.toString());
+			was.remove("Noted");
+			if (was.similar(out)) return false;
+		}
+		FieldPacketStore.writeJson(f, out.put("Noted", now()));
+		return d == null || out.optDouble("Max") != d.optDouble("Max");
+	}
+
+	// The forecast's highest of each day from today on, {"yyyy-MM-dd": C} - today's as kept (the highest seen today).
+	public static JSONObject forecastDays(FieldPacketSettings s) {
+		JSONObject out = new JSONObject();
+		try {
+			File f = new File(s.root, DAY_TEMPERATURE_FILE);
+			JSONObject d = f.isFile() ? readJson(f) : null;
+			String today = java.time.LocalDate.now().toString();
+			JSONObject days = d == null ? null : d.optJSONObject("Forecast");
+			for (String k : days == null ? new java.util.HashSet<String>() : days.keySet()) if (k.compareTo(today) >= 0) out.put(k, days.optDouble(k));
+			if (d != null && today.equals(d.optString("Date")) && d.has("Max")) out.put(today, Math.max(d.optDouble("Max"), out.optDouble(today, -999)));
+		} catch (Exception e) {
+			// no forecast
+		}
+		return out;
 	}
 
 	// The care colour of an area (2026-12-18): for irrigation and for fertilizing, when the area has a rule of N days,
