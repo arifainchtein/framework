@@ -98,7 +98,7 @@ public class FieldRecordPages {
 			+ ".leg{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px;margin:6px 0 10px}.leg .ch{display:inline-flex}"
 			// the Today page (2026-12-19): a row per task, plant names under it
 			+ ".tdt{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--line)}.tdt:first-of-type{border-top:0}.tdt .ch{flex:0 0 auto;display:inline-flex}"
-			+ ".tdt .w{font-size:14px}.tdt .w a{margin-right:2px}.tdd{font-size:13px;color:var(--muted);margin-top:6px}.tdt .ch .t{display:inline!important}"
+			+ ".tdt .w{font-size:14px;flex:1}.tdt .tdb{flex:0 0 auto;margin-left:auto}.tdt .w a{margin-right:2px}.tdd{font-size:13px;color:var(--muted);margin-top:6px}.tdt .ch .t{display:inline!important}"
 			+ "</style>";
 
 	// Every form here: fields + a code -> POST /fieldaction. Since 2026-12-04 nothing waits for the Async Cycle: the action
@@ -185,7 +185,7 @@ public class FieldRecordPages {
 			+ "document.addEventListener('DOMContentLoaded',function(){['frCode','frCode2','frCode3'].forEach(function(i){var c=document.getElementById(i);if(c){c.value='';c.addEventListener('input',function(){window.frCodeAt=Date.now()})}});frQDraw();frQPoll();});"
 			// the Irrigate / Fertilize popup (careDialog)
 			+ "function frPad(n){return(n<10?'0':'')+n}"
-			+ "function frCare(kind,id,name,litres){var d=document.getElementById('frCareD');if(!d)return;var f=d.querySelector('form');f.dataset.kind=kind;f.dataset.id=id;f.dataset.area='';"
+			+ "function frCare(kind,id,name,litres){var d=document.getElementById('frCareD');if(!d)return;var f=d.querySelector('form');f.dataset.kind=kind;f.dataset.id=id;f.dataset.area='';f.dataset.ids='';"
 			+ "document.getElementById('frCareT').textContent=(kind==='Irrigated'?'Irrigate ':'Fertilize ')+name;"
 			+ "d.querySelectorAll('.irr').forEach(function(e){e.style.display=kind==='Irrigated'?'':'none'});d.querySelectorAll('.fer').forEach(function(e){e.style.display=kind==='Irrigated'?'none':''});"
 			+ "f.litres.value=litres||'';f.note.value='';document.getElementById('frRows').innerHTML='';frRow();var t=new Date();"
@@ -193,9 +193,11 @@ public class FieldRecordPages {
 			+ "document.getElementById('frCareMsg').textContent='';d.showModal();return false;}"
 			// the same popup for every plant and bed in an area at once (2026-12-11, Ari: "I just irrigated 20 L on every tree")
 			+ "function frCareArea(kind,area,n){frCare(kind,'',area+' - all '+n,null);document.getElementById('frCareD').querySelector('form').dataset.area=area;return false;}"
+			// the Today page (2026-12-19): the same, for just the plants and beds due today
+			+ "function frCareSome(kind,area,ids,label){frCare(kind,'',area+' - '+label,null);var f=document.getElementById('frCareD').querySelector('form');f.dataset.area=area;f.dataset.ids=ids.join('\\n');return false;}"
 			+ "function frRow(){var r=document.getElementById('frRowT').content.firstElementChild.cloneNode(true);var i=r.querySelector('.in'),u=r.querySelector('.un');"
 			+ "i.onchange=function(){var o=i.options[i.selectedIndex];if(o&&o.dataset.unit)u.value=o.dataset.unit};i.onchange();document.getElementById('frRows').appendChild(r);return false;}"
-			+ "function frCareSend(f){var a=f.dataset.area?{Action:'careArea',Area:f.dataset.area}:{Action:'addCare','Record Id':f.dataset.id};a.Kind=f.dataset.kind;a.Time=f.time.value;a.Note=f.note.value;"
+			+ "function frCareSend(f){var a=f.dataset.area?{Action:'careArea',Area:f.dataset.area}:{Action:'addCare','Record Id':f.dataset.id};if(f.dataset.area&&f.dataset.ids)a['Record Ids']=f.dataset.ids.split('\\n');a.Kind=f.dataset.kind;a.Time=f.time.value;a.Note=f.note.value;"
 			+ "if(a.Kind==='Irrigated'){a.Litres=parseFloat(f.litres.value);if(!(a.Litres>0)){alert('How many litres?');return false;}}"
 			+ "else{a.Inputs=[];var bad=false;document.querySelectorAll('#frRows .row').forEach(function(r){var i=r.querySelector('.in').value,n=parseFloat(r.querySelector('.amt').value);"
 			+ "if(!i)return;if(!(n>0)){bad=true;return;}a.Inputs.push({'Input Id':i,Amount:n,Unit:r.querySelector('.un').value})});"
@@ -1241,25 +1243,30 @@ public class FieldRecordPages {
 			for (String[] k : kinds) {
 				int every = a.optInt(k[1], 0);
 				if (every <= 0) continue;
-				List<String> due = new ArrayList<String>();
+				List<String> due = new ArrayList<String>(), ids = new ArrayList<String>();
 				boolean late = false;
 				for (JSONObject r : here) {
 					long d = FieldSubjects.daysSince(r, k[0]);
 					if (d >= 0 && d < every) continue;
 					if (d < 0 || d > every) late = true;
 					due.add(subjectLink(r) + " <span class=\"m\">(" + (d < 0 ? "never" : d == 1 ? "1 day ago" : d + " days ago") + ")</span>");
+					ids.add(r.optString("Record Id"));
 					if (k[2].equals("irr")) irrigating.add(r.optString("Record Id"));
 				}
 				if (due.isEmpty()) continue;
 				tasks++;
-				rows.append(todayRow(k[2], k[3] + (late ? " late" : ""), late, k[3] + " every " + every + " days", due));
+				rows.append(todayRow(k[2], k[0], k[3] + (late ? " late" : ""), late, k[3] + " every " + every + " days", due, name, ids, here.size()));
 			}
 			if (!Double.isNaN(hot) && !Double.isNaN(high) && high >= hot) {
-				List<String> due = new ArrayList<String>();
-				for (JSONObject r : here) if (FieldSubjects.daysSince(r, "Irrigated") != 0 && !irrigating.contains(r.optString("Record Id"))) due.add(subjectLink(r));
+				List<String> due = new ArrayList<String>(), ids = new ArrayList<String>();
+				for (JSONObject r : here) {
+					if (FieldSubjects.daysSince(r, "Irrigated") == 0 || irrigating.contains(r.optString("Record Id"))) continue;
+					due.add(subjectLink(r));
+					ids.add(r.optString("Record Id"));
+				}
 				if (!due.isEmpty()) {
 					tasks++;
-					rows.append(todayRow("irr", "Irrigate (hot)", true, "Hot day: " + deg(high) + " &deg;C forecast, irrigate when &ge; " + deg(hot), due));
+					rows.append(todayRow("irr", "Irrigated", "Irrigate (hot)", true, "Hot day: " + deg(high) + " &deg;C forecast, irrigate when &ge; " + deg(hot), due, name, ids, here.size()));
 				}
 			}
 			List<String> doneToday = new ArrayList<String>();
@@ -1280,13 +1287,22 @@ public class FieldRecordPages {
 				.append(tasks == 0 ? "nothing to do" : tasks == 1 ? "1 task" : tasks + " tasks").append("</p>");
 		if (tasks == 0) sb.append("<div class=\"card\">Nothing needs irrigating or fertilizing today.</div>");
 		sb.append(cards);
+		if (tasks > 0) sb.append(careDialog());
 		if (unset > 0) sb.append("<p class=\"m\">").append(unset == 1 ? "1 area has" : unset + " areas have").append(" no care settings, so nothing is ever due there. Set how often in <a href=\"/fieldrecords/settings/\">Area settings</a>.</p>");
 		return page("Today", sb.toString());
 	}
 
-	private static String todayRow(String cls, String label, boolean late, String title, List<String> who) {
+	// one task: its chip, the plants and beds, and a button that records it on just those (careArea with "Record Ids")
+	private static String todayRow(String cls, String kind, String label, boolean late, String title, List<String> who, String area, List<String> ids, int inArea) {
+		StringBuilder js = new StringBuilder("[");
+		for (int i = 0; i < ids.size(); i++) js.append(i == 0 ? "" : ",").append(jsString(ids.get(i)));
+		js.append("]");
+		String what = ids.size() == inArea ? (inArea == 1 ? "it" : "all " + inArea) : ids.size() == 1 ? "1 plant" : ids.size() + " plants";
+		String verb = kind.equals("Irrigated") ? "Irrigate" : "Fertilize";
 		return "<div class=\"tdt\"><span class=\"ch todo " + cls + (late ? " late" : "") + "\" title=\"" + title + "\">" + (cls.equals("irr") ? ICON_DROP : ICON_SPROUT)
-				+ "<span class=\"t\">" + label + "</span></span><div class=\"w\">" + String.join(", ", who) + "</div></div>";
+				+ "<span class=\"t\">" + label + "</span></span><div class=\"w\">" + String.join(", ", who) + "</div>"
+				+ "<button class=\"cbad" + (cls.equals("irr") ? " irr" : "") + " tdb\" onclick=\"return frCareSome('" + kind + "'," + jsString(area) + "," + js + ",'" + what + "')\">"
+				+ (cls.equals("irr") ? ICON_DROP : ICON_SPROUT) + verb + " " + what + "</button></div>";
 	}
 
 	private static String subjectLink(JSONObject r) {

@@ -42,7 +42,8 @@ import org.json.JSONObject;
  *   {"Action": "addPlantPhoto",  "Record Id", "Photo", "Note", "Taken At"}   a photo of a plant or bed from the camera
  *                                button (2026-12-18, /fieldplantphoto): a visit of its own, no readings, for Claude to analyse
  *   {"Action": "careArea",       "Area", "Kind", "Litres" | "Inputs", "Time", "Note"}   the same care on every plant
- *                                and bed in the area (2026-12-11), one round, all or nothing
+ *                                and bed in the area (2026-12-11), one round, all or nothing; with "Record Ids": [..]
+ *                                only those of them (2026-12-19, the Today page's buttons)
  *   {"Action": "startChat",      "Record Id"}                  a chat with Claude about it (FieldChats, 2026-12-05);
  *                                the result starts with the chat id, and the page opens the chat
  */

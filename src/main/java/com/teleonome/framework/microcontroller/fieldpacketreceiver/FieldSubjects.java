@@ -560,12 +560,18 @@ public class FieldSubjects {
 	// area"): a care round with one entry each, so it is all or nothing and every entry shares one "Round Id".
 	public static String careArea(FieldPacketSettings s, String area, JSONObject a) throws IOException, FieldPacketException {
 		if (area == null || area.isEmpty() || !areaExists(s, area)) throw new FieldPacketException("no area " + area);
+		// "Record Ids" (2026-12-19, the Today page): only those of the area's plants and beds - the ones due today
+		JSONArray only = a.optJSONArray("Record Ids");
+		java.util.Set<String> ids = new java.util.HashSet<String>();
+		for (int i = 0; only != null && i < only.length(); i++) ids.add(only.optString(i));
 		JSONArray entries = new JSONArray();
 		for (JSONObject r : subjects(s)) {
 			if (!area.equals(r.optString("Area"))) continue;
+			if (only != null && !ids.contains(r.optString("Record Id"))) continue;
 			JSONObject e = new JSONObject(a.toString());
 			e.remove("Action");
 			e.remove("Area");
+			e.remove("Record Ids");
 			e.put("Record Id", r.optString("Record Id"));
 			e.put("Name", r.optString("Plant"));
 			entries.put(e);
