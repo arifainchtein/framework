@@ -55,6 +55,24 @@ public class FieldRecordChat {
 	private static final java.util.Set<String> busy = new java.util.HashSet<String>();
 
 	// The listener's POST: {"Status": "Thinking"} or {"Status": "Error", "Reason"}.
+	// POST /fieldchat/start {"Record Id"} (2026-12-19, Ari: the code and the wait for the Async Cycle were too much):
+	// the chat is made at once, with no code, and the page opens it. Spending stays bounded per chat by OPEN_FOR_MS and
+	// MAX_QUESTIONS, as before.
+	public static JSONObject start(final FieldPacketSettings s, String recordId) throws Exception {
+		recordId = recordId == null ? "" : recordId.trim();
+		if (recordId.isEmpty()) return error("Which plant or bed?");
+		final Properties p = FieldRecordAnalyzer.properties(s);
+		if (!"claude".equalsIgnoreCase(p.getProperty("provider", "none").trim())) return error("Claude is off - turn it on in Field Records > Analysis.");
+		String result;
+		try {
+			result = FieldChats.create(s, recordId);
+		} catch (FieldPacketException e) {
+			return error(e.getMessage());
+		}
+		String chatId = result.split(":", 2)[0];
+		return new JSONObject().put("Status", "Started").put("Chat Id", chatId);
+	}
+
 	public static JSONObject ask(final FieldPacketSettings s, final String chatId, String text) throws Exception {
 		text = text == null ? "" : text.trim();
 		if (text.isEmpty()) return error("Type a question first.");

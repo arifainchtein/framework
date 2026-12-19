@@ -20,6 +20,8 @@ import com.sun.net.httpserver.HttpExchange;
  *   GET /fieldrecords/area/<area>/           one area: its plants and beds; rename / delete the area
  *   GET /fieldrecords/area/<area>/calendar[?m=yyyy-MM]   the area's month (2026-12-18): irrigation and fertilizing done,
  *                                            and to do (its care settings, hot days in the forecast)
+ *   GET /fieldrecords/today/                 what is to be done today in every area (2026-12-19, the Home page's "Today"
+ *                                            pill, second after Map): the calendar's rules, plant by plant
  *   GET /fieldrecords/arrivals/              visits waiting to be filed, each with a File form
  *   GET /fieldrecords/arrivals/<id>/<photo>
  *   GET /fieldrecords/settings/              the areas' settings (2026-12-18): irrigate / fertilize every N days, which
@@ -94,6 +96,9 @@ public class FieldRecordPages {
 			+ "@media(prefers-color-scheme:dark){.ch.todo.irr{color:#74b0f0;border-color:#74b0f0}.ch.todo.fer{color:#d9a36b;border-color:#d9a36b}.ch.todo.late{background:transparent}}"
 			+ "@media(max-width:600px){.cal .d{min-height:64px;padding:2px}.ch .t{display:none}.ch{justify-content:center;padding:2px}.cal .tmp{float:none;display:block}}"
 			+ ".leg{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px;margin:6px 0 10px}.leg .ch{display:inline-flex}"
+			// the Today page (2026-12-19): a row per task, plant names under it
+			+ ".tdt{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--line)}.tdt:first-of-type{border-top:0}.tdt .ch{flex:0 0 auto;display:inline-flex}"
+			+ ".tdt .w{font-size:14px}.tdt .w a{margin-right:2px}.tdd{font-size:13px;color:var(--muted);margin-top:6px}.tdt .ch .t{display:inline!important}"
 			+ "</style>";
 
 	// Every form here: fields + a code -> POST /fieldaction. Since 2026-12-04 nothing waits for the Async Cycle: the action
@@ -155,12 +160,11 @@ public class FieldRecordPages {
 			+ "if(f&&action.Action==='createArea')f.reset();var dl=f&&f.closest('dialog');if(dl)setTimeout(function(){dl.close()},700);})"
 			+ ".catch(function(){[].forEach.call(btns,function(b){b.disabled=false});if(m)m.textContent='Could not reach the receiver.'});return false;}"
 			+ "function frChatPage(r){var x=/^(chat-[0-9a-f]{32})/.exec(r||'');return x?'/fieldrecords/chat/'+x[1]+'/':null;}"
-			// "Start a chat" on a plant's page (2026-12-05, FieldChats): a startChat action with the code; the queue opens the chat when it is done
-			+ "function frChatStart(id,name){var c=prompt('6-digit code to start a chat about '+name+' (it uses Claude API credits)');if(c===null)return false;c=c.trim();"
-			+ "if(!/^\\d{6}$/.test(c)){alert('That is not a 6-digit code.');return false;}var m=document.getElementById('frChatMsg');if(m)m.textContent='Sending...';"
-			+ "fetch('/fieldaction',{method:'POST',headers:{'X-Totp-Code':c,'Content-Type':'application/json'},body:JSON.stringify({Action:'startChat','Record Id':id})})"
-			+ ".then(function(r){return r.json()}).then(function(j){if(j.Status!=='Received'){if(m)m.textContent='Not sent: '+(j.Reason||j.Status);return;}"
-			+ "frQAdd(j['Action Id'],'Chat about '+name,'chat');if(m)m.textContent='Queued - the chat opens here after the next Async Cycle.';})"
+			// "Start a chat" on a plant's page: since 2026-12-19 no code and no Async Cycle - POST /fieldchat/start makes it and the page opens it
+			+ "function frChatStart(id,name){var m=document.getElementById('frChatMsg');if(m)m.textContent='Starting...';"
+			+ "fetch('/fieldchat/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({'Record Id':id})})"
+			+ ".then(function(r){return r.json()}).then(function(j){if(j.Status!=='Started'||!j['Chat Id']){if(m)m.textContent='Not started: '+(j.Reason||j.Status);return;}"
+			+ "location.href='/fieldrecords/chat/'+j['Chat Id']+'/';})"
 			+ ".catch(function(){if(m)m.textContent='Could not reach the receiver.'});return false;}"
 			// the photo overlay: a link around a photo opens it over the page; a click or Escape closes it
 			+ "function frLb(src){var d=document.createElement('div');d.id='frLb';d.innerHTML='<span class=\"x\">&times;</span><img alt=\"photo\">';d.querySelector('img').src=src;"
@@ -320,6 +324,14 @@ public class FieldRecordPages {
 		}
 		if (path.equals("/new-area")) {
 			html(ex, 200, page("+ Area", "<h1>New area</h1>" + CODE_BOX + newAreaForm()));
+			return;
+		}
+		if (path.equals("/today")) {
+			redirect(ex, "/fieldrecords/today/");
+			return;
+		}
+		if (path.equals("/today/")) {   // the Home page's "Today" pill (2026-12-19)
+			html(ex, 200, todayPage());
 			return;
 		}
 		if (parts[0].equals("area") && parts.length >= 3 && parts[2].equals("calendar")) {
@@ -607,7 +619,7 @@ public class FieldRecordPages {
 			sb.append("<div class=\"m\">Claude is off - turn it on in <a href=\"/fieldrecords/analysis\">Analysis</a>.</div>");
 		} else {
 			sb.append("<div class=\"m\">Ask Claude about ").append(esc(name)).append(". It is given this page as it is now: the readings, notes, analyses, care and the newest photos. "
-					+ "It needs the code once, and opens after the next Async Cycle.</div>")
+					+ "It opens at once.</div>")
 					.append("<div class=\"cb\"><button onclick=\"return frChatStart(").append(jsString(id)).append(",").append(jsString(name)).append(")\">Start a chat</button></div>")
 					.append("<div id=\"frChatMsg\" class=\"msg\"></div>");
 		}
@@ -1198,6 +1210,87 @@ public class FieldRecordPages {
 		sb.append("</div><p class=\"m\">Solid: done (hover for which plants, litres, fertilizer). Dashed: to do, from the area's settings and the forecast; ")
 				.append("each next one is counted as if the one before is done on its day. The forecast covers about 5 days.</p>");
 		return page(area + " - Calendar", sb.toString());
+	}
+
+	// ---------------------------------------------------------------- today (2026-12-19)
+
+	// The Home page's "Today" pill: in every area, what is to be done today, by the same rules as the area calendar but
+	// plant by plant - each plant or bed whose last irrigation (or feed) is N or more days ago, or that never had one,
+	// and on a day whose forecast reaches the area's "Irrigate At Temperature", each one not irrigated yet today.
+	// Late (red) when it is past its day. Under each area, what was already done today.
+	private String todayPage() throws IOException {
+		java.time.LocalDate today = java.time.LocalDate.now();
+		JSONObject forecast = FieldSubjects.forecastDays(settings);
+		double high = forecast.optDouble(today.toString(), Double.NaN);
+		List<JSONObject> subjects = FieldSubjects.subjects(settings);
+		JSONArray areas = FieldSubjects.areas(settings);
+		String[][] kinds = { { "Irrigated", "Irrigate Every Days", "irr", "Irrigate" }, { "Fertilized", "Fertilize Every Days", "fer", "Fertilize" } };
+		StringBuilder cards = new StringBuilder();
+		int tasks = 0, unset = 0;
+		for (int i = 0; i < areas.length(); i++) {
+			JSONObject a = areas.getJSONObject(i);
+			String name = a.optString("Name");
+			List<JSONObject> here = new ArrayList<JSONObject>();
+			for (JSONObject r : subjects) if (name.equals(r.optString("Area"))) here.add(r);
+			here.sort((x, y) -> x.optString("Plant").compareToIgnoreCase(y.optString("Plant")));
+			if (here.isEmpty()) continue;
+			double hot = a.optDouble("Irrigate At Temperature", Double.NaN);
+			if (a.optInt("Irrigate Every Days", 0) <= 0 && a.optInt("Fertilize Every Days", 0) <= 0 && Double.isNaN(hot)) unset++;
+			StringBuilder rows = new StringBuilder();
+			java.util.Set<String> irrigating = new java.util.HashSet<String>();
+			for (String[] k : kinds) {
+				int every = a.optInt(k[1], 0);
+				if (every <= 0) continue;
+				List<String> due = new ArrayList<String>();
+				boolean late = false;
+				for (JSONObject r : here) {
+					long d = FieldSubjects.daysSince(r, k[0]);
+					if (d >= 0 && d < every) continue;
+					if (d < 0 || d > every) late = true;
+					due.add(subjectLink(r) + " <span class=\"m\">(" + (d < 0 ? "never" : d == 1 ? "1 day ago" : d + " days ago") + ")</span>");
+					if (k[2].equals("irr")) irrigating.add(r.optString("Record Id"));
+				}
+				if (due.isEmpty()) continue;
+				tasks++;
+				rows.append(todayRow(k[2], k[3] + (late ? " late" : ""), late, k[3] + " every " + every + " days", due));
+			}
+			if (!Double.isNaN(hot) && !Double.isNaN(high) && high >= hot) {
+				List<String> due = new ArrayList<String>();
+				for (JSONObject r : here) if (FieldSubjects.daysSince(r, "Irrigated") != 0 && !irrigating.contains(r.optString("Record Id"))) due.add(subjectLink(r));
+				if (!due.isEmpty()) {
+					tasks++;
+					rows.append(todayRow("irr", "Irrigate (hot)", true, "Hot day: " + deg(high) + " &deg;C forecast, irrigate when &ge; " + deg(hot), due));
+				}
+			}
+			List<String> doneToday = new ArrayList<String>();
+			for (String[] k : kinds) {
+				List<String> who = new ArrayList<String>();
+				for (JSONObject r : here) if (FieldSubjects.daysSince(r, k[0]) == 0) who.add(esc(r.optString("Plant")));
+				if (!who.isEmpty()) doneToday.add(k[0] + ": " + String.join(", ", who));
+			}
+			if (rows.length() == 0 && doneToday.isEmpty()) continue;
+			cards.append("<div class=\"card\"><h2><a href=\"/fieldrecords/area/").append(enc(name)).append("/\">").append(esc(name)).append("</a></h2>")
+					.append(rows.length() == 0 ? "<div class=\"m\">Nothing left to do here today.</div>" : rows.toString())
+					.append(doneToday.isEmpty() ? "" : "<div class=\"tdd\">Done today &middot; " + String.join(" &middot; ", doneToday) + "</div>").append("</div>");
+		}
+		String date = today.getDayOfWeek().getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.ENGLISH) + " " + today.getDayOfMonth() + " "
+				+ today.getMonth().getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.ENGLISH);
+		StringBuilder sb = new StringBuilder("<nav><a href=\"/fieldrecords/\">Field Records</a></nav>").append(titleBar("Today", "today/", "Today"))
+				.append("<p class=\"m\">").append(date).append(Double.isNaN(high) ? "" : " &middot; forecast high " + deg(Math.round(high)) + " &deg;C").append(" &middot; ")
+				.append(tasks == 0 ? "nothing to do" : tasks == 1 ? "1 task" : tasks + " tasks").append("</p>");
+		if (tasks == 0) sb.append("<div class=\"card\">Nothing needs irrigating or fertilizing today.</div>");
+		sb.append(cards);
+		if (unset > 0) sb.append("<p class=\"m\">").append(unset == 1 ? "1 area has" : unset + " areas have").append(" no care settings, so nothing is ever due there. Set how often in <a href=\"/fieldrecords/settings/\">Area settings</a>.</p>");
+		return page("Today", sb.toString());
+	}
+
+	private static String todayRow(String cls, String label, boolean late, String title, List<String> who) {
+		return "<div class=\"tdt\"><span class=\"ch todo " + cls + (late ? " late" : "") + "\" title=\"" + title + "\">" + (cls.equals("irr") ? ICON_DROP : ICON_SPROUT)
+				+ "<span class=\"t\">" + label + "</span></span><div class=\"w\">" + String.join(", ", who) + "</div></div>";
+	}
+
+	private static String subjectLink(JSONObject r) {
+		return "<a href=\"/fieldrecords/" + enc(r.optString("Record Id")) + "/\">" + esc(r.optString("Plant")) + "</a>";
 	}
 
 	private static void addTodo(java.util.Map<String, List<String>> todo, java.time.LocalDate d, String chip) {

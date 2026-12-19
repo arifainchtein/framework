@@ -36,6 +36,7 @@ import com.sun.net.httpserver.HttpServer;
  *   POST /fieldplantphoto?record=<record id>[&note=<text>]   body: a JPEG of a plant or bed (2026-12-18, the camera
  *        button beside Irrigate / Fertilize): makes an addPlantPhoto action - a visit with that photo, which Claude
  *        analyses like a soil visit
+ *   POST /fieldchat/start  {"Record Id"} - a new chat about that plant at once, no code (2026-12-19) -> {"Status": "Started", "Chat Id"}
  *   POST /fieldchat/<chat id>  {"Text"} - a question in a chat with Claude about a plant (2026-12-05, FieldChats); no
  *        code: the chat was started by a startChat action, which had one -> {"Status": "Thinking"} | {"Status": "Error", "Reason"}
  *   GET  /fieldrecords/...          read-only pages of the records (FieldRecordPages)
@@ -290,6 +291,17 @@ public class FieldPacketListener {
 				text = new JSONObject(new String(body, StandardCharsets.UTF_8)).optString("Text");
 			} catch (Exception e) {
 				reply(ex, 400, status("Error", null, "the question is not JSON"));
+				return;
+			}
+			if (chatId.equals("start")) {  // {"Record Id"}: a new chat, no code (2026-12-19)
+				String recordId;
+				try {
+					recordId = new JSONObject(new String(body, StandardCharsets.UTF_8)).optString("Record Id");
+				} catch (Exception e) {
+					reply(ex, 400, status("Error", null, "not JSON"));
+					return;
+				}
+				reply(ex, 200, FieldRecordChat.start(settings, recordId));
 				return;
 			}
 			reply(ex, 200, FieldRecordChat.ask(settings, chatId, text));
