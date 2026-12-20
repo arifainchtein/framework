@@ -15,7 +15,12 @@ import org.json.JSONObject;
  *   {"Action": "deleteArea",     "Name"}                       its plants and beds stay, with no area
  *   {"Action": "setAreaCare",    "Name", "Irrigate Every Days", "Fertilize Every Days", "Irrigate At Temperature"}   the
  *                                area's settings (2026-12-18): how often it should be irrigated / fertilized ("" or 0 =
- *                                no rule), and the forecast degrees C that make a day need irrigating. They colour its pill
+ *                                no rule), and the forecast degrees C that make a day need irrigating. They colour its pill.
+ *                                Since 2026-12-20 also "Rain Counts" (true/false) and "Rain At Least mm" (empty = 5): a day
+ *                                with that much rain counts as an irrigation of the whole area
+ *   {"Action": "addRainfall",    "Date": "yyyy-MM-dd", "mm", "Note"}   rain on the site, typed in on the Today page
+ *                                (2026-12-20, FieldSubjects.addRainfall); a rain gauge needs no action
+ *   {"Action": "deleteRainfall", "Rain Id"}
  *   {"Action": "fileArrival",    "Arrival Id", "Record Id"}    into an existing plant or bed, or
  *   {"Action": "fileArrival",    "Arrival Id", "Name", "Type": "Plant"|"Bed", "Area"}   into a new one
  *   {"Action": "fileArrivals",   "Arrivals": [{"Arrival Id", "Name"}], "Type", "Area", "Create Area"?}   several, each
@@ -50,7 +55,8 @@ import org.json.JSONObject;
 public class FieldRecordActions {
 
 	public static final String[] ACTIONS = { "createArea", "renameArea", "deleteArea", "fileArrival", "discardArrival", "moveSubject", "deleteSubject", "setAnalysis", "addCredit", "setBalance",
-			"addInput", "addInputPhoto", "identifyInput", "saveInput", "deleteInput", "addCare", "deleteCare", "setSize", "fileArrivals", "renameSubject", "startChat", "careArea", "setAreaCare", "addPlantPhoto" };
+			"addInput", "addInputPhoto", "identifyInput", "saveInput", "deleteInput", "addCare", "deleteCare", "setSize", "fileArrivals", "renameSubject", "startChat", "careArea", "setAreaCare", "addPlantPhoto",
+			"addRainfall", "deleteRainfall" };
 	// the photo an input action brought, in the inbox beside it (FieldPacketListener.handleInputPhoto)
 	public static final String PHOTO_PATTERN = "act-[0-9a-f-]{36}\\.jpg";
 	public static final String KEY_FILE = "anthropic.key";
@@ -119,12 +125,20 @@ public class FieldRecordActions {
 			FieldSubjects.deleteArea(s, a.optString("Name"));
 			return "Area " + a.optString("Name") + " deleted; its plants and beds have no area now";
 		case "setAreaCare": {
-			FieldSubjects.setAreaCare(s, a.optString("Name"), a.optString("Irrigate Every Days", ""), a.optString("Fertilize Every Days", ""), a.optString("Irrigate At Temperature", ""));
+			Boolean rain = a.has("Rain Counts") ? a.optBoolean("Rain Counts", false) : null;
+			String rainMm = a.optString("Rain At Least mm", "").trim();
+			FieldSubjects.setAreaCare(s, a.optString("Name"), a.optString("Irrigate Every Days", ""), a.optString("Fertilize Every Days", ""), a.optString("Irrigate At Temperature", ""), rain, rainMm);
 			String irr = a.optString("Irrigate Every Days", "").trim(), fert = a.optString("Fertilize Every Days", "").trim(), hot = a.optString("Irrigate At Temperature", "").trim();
 			return "Area " + a.optString("Name") + ": irrigate " + (irr.isEmpty() || irr.equals("0") ? "- no rule" : "every " + irr + " days")
 					+ (hot.isEmpty() ? "" : ", and on days of " + hot + " C or more")
-					+ ", fertilize " + (fert.isEmpty() || fert.equals("0") ? "- no rule" : "every " + fert + " days");
+					+ ", fertilize " + (fert.isEmpty() || fert.equals("0") ? "- no rule" : "every " + fert + " days")
+					+ (rain == null ? "" : rain ? ", rain of " + (rainMm.isEmpty() ? FieldSubjects.mm(FieldSubjects.DEFAULT_RAIN_AT_LEAST_MM) : rainMm) + " mm or more counts as irrigation" : ", rain does not count");
 		}
+		case "addRainfall":
+			return FieldSubjects.addRainfall(s, a.optString("Date", ""), a.optString("mm", ""), a.optString("Note", ""));
+		case "deleteRainfall":
+			FieldSubjects.deleteRainfall(s, a.optString("Rain Id"));
+			return "Rain entry deleted";
 		case "fileArrival": {
 			String id = FieldSubjects.fileArrival(s, a.optString("Arrival Id"), a.optString("Record Id", ""), a.optString("Name"), a.optString("Type"), a.optString("Area", ""));
 			return "Filed into " + id;

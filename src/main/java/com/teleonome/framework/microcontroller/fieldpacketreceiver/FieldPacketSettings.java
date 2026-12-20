@@ -23,6 +23,10 @@ public class FieldPacketSettings {
 	public Set<String> acceptedTypes = new LinkedHashSet<String>();
 	public File secretFile = null;  // only without a mother microcontroller (FieldPacketReceiverWriter)
 	public long maximumBytes = 20L * 1024 * 1024;
+	// "Rain Sensor" (2026-12-20): a pointer, @<Teleonome>:<Nucleus>:<Chain>:<Dene>:<DeneWord>, to a DeneWord with today's
+	// rain in mm (TopShed's rain gauge, once it is built). Each Async Cycle it is copied into rainfall.json
+	// (FieldSubjects.noteSensorRain); null = no gauge, the rain is typed in on the Today page.
+	public String rainSensor = null;
 
 	public FieldPacketSettings(JSONArray configParams) {
 		acceptedTypes.add("SoilVisit");
@@ -57,6 +61,9 @@ public class FieldPacketSettings {
 			case "Secret File":
 				secretFile = s.isEmpty() ? null : new File(s);
 				break;
+			case "Rain Sensor":
+				rainSensor = s.startsWith("@") ? s : null;
+				break;
 			case "Maximum Packet Megabytes":
 				maximumBytes = (long) (Double.parseDouble(s) * 1024 * 1024);
 				break;
@@ -77,7 +84,7 @@ public class FieldPacketSettings {
 	public File plants() { return new File(root, "plants"); }
 
 	public String toString() {
-		return "port " + listenPort + ", directory " + root + ", accepts " + acceptedTypes + ", secret file " + secretFile
+		return "port " + listenPort + ", directory " + root + ", accepts " + acceptedTypes + ", secret file " + secretFile + (rainSensor == null ? "" : ", rain sensor " + rainSensor)
 				+ ", maximum " + maximumBytes / (1024 * 1024) + " MB";
 	}
 }

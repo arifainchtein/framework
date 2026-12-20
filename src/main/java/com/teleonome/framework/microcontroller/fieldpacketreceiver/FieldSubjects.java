@@ -105,9 +105,19 @@ public class FieldSubjects {
 	public static final int MAX_CARE_DAYS = 365;
 	public static final String DAY_TEMPERATURE_FILE = "day-temperature.json";
 
+	// "Rain Counts" (2026-12-20, Ari): a day with at least "Rain At Least mm" of rain (rainfall.json, rainDays) counts as an
+	// irrigation of every plant and bed in the area that day - for outdoor areas; a greenhouse leaves it off.
+	public static final double DEFAULT_RAIN_AT_LEAST_MM = 5;
+
 	public static void setAreaCare(FieldPacketSettings s, String name, String irrigateDays, String fertilizeDays, String hotTemperature) throws IOException, FieldPacketException {
+		setAreaCare(s, name, irrigateDays, fertilizeDays, hotTemperature, null, null);
+	}
+
+	// rainCounts / rainAtLeast null: those settings stay as they are (an action from a page before 2026-12-20)
+	public static void setAreaCare(FieldPacketSettings s, String name, String irrigateDays, String fertilizeDays, String hotTemperature, Boolean rainCounts, String rainAtLeast) throws IOException, FieldPacketException {
 		int irr = careDays(irrigateDays, "irrigate"), fert = careDays(fertilizeDays, "fertilize");
 		Double hot = careTemperature(hotTemperature);
+		Double rainMm = rainCounts == null ? null : rainThreshold(rainAtLeast);
 		synchronized (FieldPacketStore.RECORD_LOCK) {
 			if (!areaExists(s, name)) throw new FieldPacketException("no area " + name);
 			JSONArray a = areas(s);
@@ -120,9 +130,184 @@ public class FieldSubjects {
 				else x.remove("Fertilize Every Days");
 				if (hot != null) x.put("Irrigate At Temperature", hot);
 				else x.remove("Irrigate At Temperature");
+				if (rainCounts != null) {
+					if (rainCounts) x.put("Rain Counts", true).put("Rain At Least mm", rainMm);
+					else x.remove("Rain Counts");
+					if (!rainCounts && rainMm != null) x.put("Rain At Least mm", rainMm);   // kept for when it is ticked again
+				}
 			}
 			writeAreas(s, a);
 		}
+	}
+
+	private static double rainThreshold(String v) throws FieldPacketException {
+		v = v == null ? "" : v.trim().replace(',', '.');
+		if (v.isEmpty()) return DEFAULT_RAIN_AT_LEAST_MM;
+		try {
+			double mm = Double.parseDouble(v);
+			if (mm > 0 && mm <= 200) return Math.round(mm * 10) / 10.0;
+		} catch (NumberFormatException e) {
+			// below
+		}
+		throw new FieldPacketException("rain counts when at least: mm, more than 0 and up to 200 (empty = " + (long) DEFAULT_RAIN_AT_LEAST_MM + ")");
+	}
+
+	// whether the area counts rain as irrigation, and from how many mm in a day
+	public static boolean rainCounts(JSONObject area) {
+		return area != null && area.optBoolean("Rain Counts", false);
+	}
+
+	public static double rainAtLeast(JSONObject area) {
+		double mm = area == null ? Double.NaN : area.optDouble("Rain At Least mm", Double.NaN);
+		return Double.isNaN(mm) || mm <= 0 ? DEFAULT_RAIN_AT_LEAST_MM : mm;
+	}
+
+	// ---------------------------------------------------------------- rainfall (2026-12-20)
+
+	// Rain on the site - one log for all the areas, as rain falls on all of them. Two sources: typed in on the Today
+	// page ("Add Rainfall", addRainfall) and a rain gauge (the Field Packet Receiver's "Rain Sensor" config parameter, a
+	// pointer to a DeneWord with today's total in mm - TopShed's, once it is built; FieldPacketReceiverWriter copies it
+	// here each Async Cycle, noteSensorRain). On a day the sensor has a total, it is the day's rain and the typed
+	// entries only show; otherwise the typed entries are added up.
+	//   rainfall.json: {"Days": {"yyyy-MM-dd": {"Entries"?: [{"Rain Id": "rain-<8 hex>", "mm", "Time": "yyyy-MM-dd HH:mm",
+	//                  "Note"}], "Sensor"?: {"Source", "mm", "Updated"}}}}
+	public static final String RAINFALL_FILE = "rainfall.json";
+	public static final double MAX_RAIN_MM = 500;
+
+	public static JSONObject rainfall(FieldPacketSettings s) {
+		return rainfall(s.root);
+	}
+
+	// root: the Field Packets Directory (FieldRecordsSync has only that)
+	public static JSONObject rainfall(File root) {
+		File f = new File(root, RAINFALL_FILE);
+		try {
+			JSONObject r = f.isFile() ? readJson(f) : null;
+			if (r != null && r.optJSONObject("Days") != null) return r;
+		} catch (Exception e) {
+			// unreadable: as if there were none
+		}
+		return new JSONObject().put("Days", new JSONObject());
+	}
+
+	// date "yyyy-MM-dd" (empty = today), not ahead of today nor more than a year back
+	public static String addRainfall(FieldPacketSettings s, String date, String mm, String note) throws IOException, FieldPacketException {
+		java.time.LocalDate today = java.time.LocalDate.now(), day;
+		try {
+			day = date == null || date.trim().isEmpty() ? today : java.time.LocalDate.parse(date.trim());
+		} catch (java.time.format.DateTimeParseException e) {
+			throw new FieldPacketException("the day of the rain: yyyy-MM-dd");
+		}
+		if (day.isAfter(today)) throw new FieldPacketException("that day has not come yet");
+		if (day.isBefore(today.minusYears(1))) throw new FieldPacketException("that is more than a year ago");
+		double amount;
+		try {
+			amount = Double.parseDouble((mm == null ? "" : mm).trim().replace(',', '.'));
+		} catch (NumberFormatException e) {
+			throw new FieldPacketException("how many mm of rain?");
+		}
+		if (!(amount > 0) || amount > MAX_RAIN_MM) throw new FieldPacketException("mm of rain: more than 0 and up to " + (long) MAX_RAIN_MM);
+		amount = Math.round(amount * 10) / 10.0;
+		String id = "rain-" + String.format("%08x", new java.security.SecureRandom().nextInt());
+		synchronized (FieldPacketStore.RECORD_LOCK) {
+			JSONObject r = rainfall(s);
+			JSONObject d = r.getJSONObject("Days").optJSONObject(day.toString());
+			if (d == null) r.getJSONObject("Days").put(day.toString(), d = new JSONObject());
+			JSONArray e = d.optJSONArray("Entries");
+			if (e == null) d.put("Entries", e = new JSONArray());
+			e.put(new JSONObject().put("Rain Id", id).put("mm", amount).put("Time", now()).put("Note", note == null ? "" : note.trim()));
+			FieldPacketStore.writeJson(new File(s.root, RAINFALL_FILE), r);
+		}
+		return "Rain " + mm(amount) + " mm on " + day + " added";
+	}
+
+	public static void deleteRainfall(FieldPacketSettings s, String rainId) throws IOException, FieldPacketException {
+		synchronized (FieldPacketStore.RECORD_LOCK) {
+			JSONObject r = rainfall(s), days = r.getJSONObject("Days");
+			boolean found = false;
+			for (String day : new ArrayList<String>(days.keySet())) {
+				JSONObject d = days.getJSONObject(day);
+				JSONArray e = d.optJSONArray("Entries"), kept = new JSONArray();
+				for (int i = 0; e != null && i < e.length(); i++) {
+					if (rainId.equals(e.getJSONObject(i).optString("Rain Id"))) found = true;
+					else kept.put(e.getJSONObject(i));
+				}
+				if (e == null) continue;
+				if (kept.length() > 0) d.put("Entries", kept);
+				else d.remove("Entries");
+				if (d.length() == 0) days.remove(day);
+			}
+			if (!found) throw new FieldPacketException("no rain entry " + rainId);
+			FieldPacketStore.writeJson(new File(s.root, RAINFALL_FILE), r);
+		}
+	}
+
+	// The rain gauge's total for today, as it says now - the last reading of a day is its rain (a gauge that starts
+	// again at midnight a little late puts yesterday's total on today only until its next reading). Returns true when
+	// the file changed.
+	public static boolean noteSensorRain(FieldPacketSettings s, String source, double mm) throws IOException {
+		if (Double.isNaN(mm) || mm < 0 || mm > MAX_RAIN_MM) return false;
+		mm = Math.round(mm * 10) / 10.0;
+		String today = java.time.LocalDate.now().toString();
+		synchronized (FieldPacketStore.RECORD_LOCK) {
+			JSONObject r = rainfall(s);
+			JSONObject d = r.getJSONObject("Days").optJSONObject(today);
+			JSONObject was = d == null ? null : d.optJSONObject("Sensor");
+			if (was != null && was.optDouble("mm") == mm && source.equals(was.optString("Source"))) return false;
+			if (d == null) r.getJSONObject("Days").put(today, d = new JSONObject());
+			d.put("Sensor", new JSONObject().put("Source", source).put("mm", mm).put("Updated", now()));
+			FieldPacketStore.writeJson(new File(s.root, RAINFALL_FILE), r);
+			return true;
+		}
+	}
+
+	// The rain of each day that had some: {"yyyy-MM-dd": {"mm", "Source": the sensor's name | "Manual"}}
+	public static JSONObject rainDays(FieldPacketSettings s) {
+		return rainDays(s.root);
+	}
+
+	public static JSONObject rainDays(File root) {
+		JSONObject out = new JSONObject(), days = rainfall(root).getJSONObject("Days");
+		for (String day : days.keySet()) {
+			JSONObject d = days.optJSONObject(day);
+			if (d == null) continue;
+			JSONObject sensor = d.optJSONObject("Sensor");
+			if (sensor != null) {
+				out.put(day, new JSONObject().put("mm", sensor.optDouble("mm", 0)).put("Source", sensor.optString("Source", "Sensor")));
+				continue;
+			}
+			double sum = 0;
+			JSONArray e = d.optJSONArray("Entries");
+			for (int i = 0; e != null && i < e.length(); i++) sum += e.getJSONObject(i).optDouble("mm", 0);
+			if (sum > 0) out.put(day, new JSONObject().put("mm", Math.round(sum * 10) / 10.0).put("Source", "Manual"));
+		}
+		return out;
+	}
+
+	public static double rainOn(JSONObject rainDays, String day) {
+		JSONObject d = rainDays == null ? null : rainDays.optJSONObject(day);
+		return d == null ? 0 : d.optDouble("mm", 0);
+	}
+
+	// The latest day, up to today, whose rain counts as irrigation in this area - null when the area does not count rain
+	// or no day had enough.
+	public static java.time.LocalDate lastRainDay(JSONObject area, JSONObject rainDays) {
+		if (!rainCounts(area) || rainDays == null) return null;
+		double least = rainAtLeast(area);
+		String today = java.time.LocalDate.now().toString(), best = null;
+		for (String day : rainDays.keySet()) {
+			if (day.compareTo(today) > 0 || rainOn(rainDays, day) < least) continue;
+			if (best == null || day.compareTo(best) > 0) best = day;
+		}
+		try {
+			return best == null ? null : java.time.LocalDate.parse(best);
+		} catch (java.time.format.DateTimeParseException e) {
+			return null;
+		}
+	}
+
+	static String mm(double v) {
+		return v == Math.rint(v) ? String.valueOf((long) v) : String.valueOf(v);
 	}
 
 	private static int careDays(String v, String what) throws FieldPacketException {
@@ -212,8 +397,13 @@ public class FieldSubjects {
 	// The area's Status is the worst of them ("" when there is no rule, or no plant or bed in the area).
 	//   {"Irrigate Every Days"?, "Fertilize Every Days"?, "Irrigate At Temperature"?, "Irrigated"?: {"Days"|null, "Status",
 	//    "Never"?: n}, "Fertilized"?: {...}, "Hot Day"?: {"Max", "Status", "Not Today": n}, "Status": "green"|"yellow"|"red"|""}
-	public static JSONObject areaCare(JSONObject area, List<JSONObject> subjects, JSONObject day) {
+	// rainDays (2026-12-20): rainDays(s), or null - when the area counts rain, a day with enough is an irrigation of
+	// each plant and bed ("Rain": {"Day", "mm"} the latest such day).
+	public static JSONObject areaCare(JSONObject area, List<JSONObject> subjects, JSONObject day, JSONObject rainDays) {
 		JSONObject out = new JSONObject();
+		java.time.LocalDate rain = lastRainDay(area, rainDays);
+		if (rainCounts(area)) out.put("Rain Counts", true).put("Rain At Least mm", rainAtLeast(area));
+		if (rain != null) out.put("Rain", new JSONObject().put("Day", rain.toString()).put("mm", rainOn(rainDays, rain.toString())));
 		List<JSONObject> here = new ArrayList<JSONObject>();
 		for (JSONObject r : subjects) if (area.optString("Name").equals(r.optString("Area"))) here.add(r);
 		String worst = "";
@@ -226,7 +416,7 @@ public class FieldSubjects {
 			long days = -1;
 			int never = 0;
 			for (JSONObject r : here) {
-				long d = daysSince(r, k[0]);
+				long d = daysSince(r, k[0], rain);
 				if (d < 0) never++;
 				else days = Math.max(days, d);
 			}
@@ -243,7 +433,7 @@ public class FieldSubjects {
 			if (Double.isNaN(max)) out.put("No Forecast", true);
 			if (!here.isEmpty() && !Double.isNaN(max) && max >= hot) {
 				int notToday = 0;
-				for (JSONObject r : here) if (daysSince(r, "Irrigated") != 0) notToday++;
+				for (JSONObject r : here) if (daysSince(r, "Irrigated", rain) != 0) notToday++;
 				String st = notToday > 0 ? "red" : "green";
 				out.put("Hot Day", new JSONObject().put("Max", max).put("Status", st).put("Not Today", notToday));
 				worst = worse(worst, st);
@@ -255,6 +445,15 @@ public class FieldSubjects {
 	private static String worse(String a, String b) {
 		java.util.List<String> order = Arrays.asList("", "green", "yellow", "red");
 		return order.indexOf(b) > order.indexOf(a) ? b : a;
+	}
+
+	// The same, counting rain (2026-12-20): for "Irrigated", rainDay (lastRainDay of the subject's area, or null) is an
+	// irrigation too - the more recent of the two wins.
+	public static long daysSince(JSONObject r, String kind, java.time.LocalDate rainDay) {
+		long d = daysSince(r, kind);
+		if (rainDay == null || !"Irrigated".equals(kind)) return d;
+		long rain = Math.max(0, java.time.temporal.ChronoUnit.DAYS.between(rainDay, java.time.LocalDate.now()));
+		return d < 0 ? rain : Math.min(d, rain);
 	}
 
 	// whole days since the subject's latest care of this kind, -1 when there is none

@@ -257,15 +257,17 @@ public class FieldPacketReceiverWriter extends BufferedWriter {
 	}
 
 	// The denome only knows that areas and records exist and where they are (2026-11-27):
-	//   Purpose:Field Records          "Field Records Receiver" (Record Host, Listen Port) + one pointer dene per
-	//                                  plant or bed in no area
-	//   Purpose:Field Records <Area>   "Area" (Area Name, Created, Irrigate / Fertilize Every Days, Irrigate At Temperature when set) + one pointer dene per plant or bed in it
+	//   Purpose:Field Records          "Field Records Receiver" (Record Host, Listen Port), "Rainfall" (Rain Today,
+	//                                  Rain Yesterday in mm, Rain Today Source, Rain Sensor; 2026-12-20) + one pointer
+	//                                  dene per plant or bed in no area
+	//   Purpose:Field Records <Area>   "Area" (Area Name, Created, Irrigate / Fertilize Every Days, Irrigate At Temperature, Rain Counts + Rain At Least when set) + one pointer dene per plant or bed in it
 	// A pointer dene, named after the subject: Record Type (Plant/Bed), Record Id, Record File, Record Host.
 	// Built from disk (FieldSubjects) and put in only when it changed; chains of areas that no longer exist go.
 	private String lastSynced = null;
 
 	void syncDenome() {
 		noteDayTemperature();
+		noteSensorRain();
 		try {
 			java.util.Map<String, JSONArray> chains = new java.util.LinkedHashMap<String, JSONArray>();
 			JSONArray base = new JSONArray();
@@ -273,6 +275,15 @@ public class FieldPacketReceiverWriter extends BufferedWriter {
 					.put(DenomeUtils.buildDeneWordJSONObject("Record Host", hostName(), null, TeleonomeConstants.DATATYPE_STRING, true))
 					.put(DenomeUtils.buildDeneWordJSONObject("Listen Port", "" + settings.listenPort, null, TeleonomeConstants.DATATYPE_INTEGER, true)));
 			base.put(receiver);
+			// the site's rain (2026-12-20, FieldSubjects.rainDays): today's and yesterday's, where it came from
+			JSONObject rainDays = FieldSubjects.rainDays(settings);
+			java.time.LocalDate today = java.time.LocalDate.now();
+			JSONObject rainToday = rainDays.optJSONObject(today.toString());
+			base.put(new JSONObject().put(TeleonomeConstants.DENE_NAME_ATTRIBUTE, "Rainfall").put("DeneWords", new JSONArray()
+					.put(DenomeUtils.buildDeneWordJSONObject("Rain Today", "" + FieldSubjects.rainOn(rainDays, today.toString()), "mm", TeleonomeConstants.DATATYPE_DOUBLE, true))
+					.put(DenomeUtils.buildDeneWordJSONObject("Rain Yesterday", "" + FieldSubjects.rainOn(rainDays, today.minusDays(1).toString()), "mm", TeleonomeConstants.DATATYPE_DOUBLE, true))
+					.put(DenomeUtils.buildDeneWordJSONObject("Rain Today Source", rainToday == null ? "" : rainToday.optString("Source"), null, TeleonomeConstants.DATATYPE_STRING, true))
+					.put(DenomeUtils.buildDeneWordJSONObject("Rain Sensor", settings.rainSensor == null ? "" : settings.rainSensor, null, TeleonomeConstants.DATATYPE_STRING, true))));
 			chains.put(FIELD_RECORDS_CHAIN, base);
 			JSONArray areas = FieldSubjects.areas(settings);
 			for (int i = 0; i < areas.length(); i++) {
@@ -286,6 +297,10 @@ public class FieldPacketReceiverWriter extends BufferedWriter {
 					if (area.optInt(k, 0) > 0) words.put(DenomeUtils.buildDeneWordJSONObject(k, "" + area.optInt(k), null, TeleonomeConstants.DATATYPE_INTEGER, true));
 				}
 				if (area.has("Irrigate At Temperature")) words.put(DenomeUtils.buildDeneWordJSONObject("Irrigate At Temperature", "" + area.optDouble("Irrigate At Temperature"), "C", TeleonomeConstants.DATATYPE_DOUBLE, true));
+				if (FieldSubjects.rainCounts(area)) {   // 2026-12-20
+					words.put(DenomeUtils.buildDeneWordJSONObject("Rain Counts", "true", null, TeleonomeConstants.DATATYPE_BOOLEAN, true));
+					words.put(DenomeUtils.buildDeneWordJSONObject("Rain At Least", "" + FieldSubjects.rainAtLeast(area), "mm", TeleonomeConstants.DATATYPE_DOUBLE, true));
+				}
 				denes.put(new JSONObject().put(TeleonomeConstants.DENE_NAME_ATTRIBUTE, "Area").put("DeneWords", words));
 				chains.put(FIELD_RECORDS_CHAIN + " " + area.optString("Name"), denes);
 			}
@@ -360,6 +375,34 @@ public class FieldPacketReceiverWriter extends BufferedWriter {
 			if (FieldSubjects.noteDayTemperature(settings, max, days) && !Double.isNaN(max)) logger.info("field records: today's forecast reaches " + max + " C");
 		} catch (Exception e) {
 			logger.debug("field records: no day temperature from the forecast: " + e.getMessage());
+		}
+	}
+
+	// Today's rain from the rain gauge (2026-12-20): the DeneWord the "Rain Sensor" config parameter points at, in the
+	// pulse being made; its DeneChain's name is the source shown (e.g. "TopShed").
+	private String lastRainWarning = null;
+
+	private void noteSensorRain() {
+		if (settings.rainSensor == null || aDenomeManager == null) return;
+		try {
+			JSONObject pulse = aDenomeManager.getCurrentlyCreatingPulseJSONObject();
+			if (pulse == null) return;
+			com.teleonome.framework.denome.Identity id = new com.teleonome.framework.denome.Identity(settings.rainSensor);
+			Object v = DenomeUtils.getDeneWordByIdentity(pulse, id, TeleonomeConstants.DENEWORD_VALUE_ATTRIBUTE);
+			double mm = number(v, Double.NaN);
+			if (Double.isNaN(mm)) {
+				String w = "field records: the Rain Sensor " + settings.rainSensor + " has no number (" + v + ")";
+				if (!w.equals(lastRainWarning)) logger.warn(w);
+				lastRainWarning = w;
+				return;
+			}
+			lastRainWarning = null;
+			String source = id.getDenechainName() == null || id.getDenechainName().isEmpty() ? "Sensor" : id.getDenechainName();
+			if (FieldSubjects.noteSensorRain(settings, source, mm)) logger.info("field records: rain today " + mm + " mm (" + source + ")");
+		} catch (Exception e) {
+			String w = "field records: could not read the Rain Sensor " + settings.rainSensor + ": " + e.getMessage();
+			if (!w.equals(lastRainWarning)) logger.warn(w);
+			lastRainWarning = w;
 		}
 	}
 

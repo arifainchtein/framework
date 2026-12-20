@@ -92,6 +92,8 @@ public class FieldRecordPages {
 			+ ".cal .d.out{opacity:.35}.cal .d.today{border:2px solid var(--link)}.cal .d.past{background:var(--bg)}.cal .n{font-size:12px;font-weight:700}.cal .tmp{font-size:11px;color:var(--muted);float:right;font-weight:400}.cal .tmp.hot{color:#d9480f;font-weight:700}"
 			+ ".ch{display:flex;align-items:center;gap:3px;font-size:11px;font-weight:600;line-height:1.2;padding:2px 5px;border-radius:5px;border:2px solid transparent;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}"
 			+ ".ch svg{width:12px;height:12px;flex:0 0 auto}.ch.done.irr{background:#1971c2;color:#fff}.ch.done.fer{background:#7a4f24;color:#fff}"
+			+ ".ch.rain{background:#d0ebff;color:#0b4f7c}.ch.rain.counts{background:#228be6;color:#fff}.cbad.rain{background:#3b8fc4}.rain-e{font-size:13px;margin:2px 0}"
+			+ "@media(prefers-color-scheme:dark){.ch.rain{background:#1c3d57;color:#cfe8ff}}"
 			+ ".ch.todo.irr{border:2px dashed #1971c2;color:#1971c2}.ch.todo.fer{border:2px dashed #7a4f24;color:#7a4f24}.ch.todo.late{border-color:#d9480f;color:#d9480f;background:#fbe2d9}"
 			+ "@media(prefers-color-scheme:dark){.ch.todo.irr{color:#74b0f0;border-color:#74b0f0}.ch.todo.fer{color:#d9a36b;border-color:#d9a36b}.ch.todo.late{background:transparent}}"
 			+ "@media(max-width:600px){.cal .d{min-height:64px;padding:2px}.ch .t{display:none}.ch{justify-content:center;padding:2px}.cal .tmp{float:none;display:block}}"
@@ -108,13 +110,13 @@ public class FieldRecordPages {
 	// The code box is always empty when a page opens (2026-12-04, Ari: a remembered code was easy to miss, and was
 	// refused); a code typed on the page is used for every action there, for 12 minutes (the ESP32 takes them up to 15).
 	private static final String SCRIPT = "<script>"
-			+ "function frCode(){var c=document.getElementById('frCode'),d=document.getElementById('frCode2'),e=document.getElementById('frCode3');var box=(e&&e.value.trim())?e:(d&&d.value.trim())?d:c;var v=box?box.value.trim():'';"
+			+ "function frCode(){var c=document.getElementById('frCode'),d=document.getElementById('frCode2'),e=document.getElementById('frCode3'),g=document.getElementById('frCode4');var box=(g&&g.value.trim())?g:(e&&e.value.trim())?e:(d&&d.value.trim())?d:c;var v=box?box.value.trim():'';"
 			+ "if(!/^\\d{6}$/.test(v)){alert('Type the 6-digit code first - the code box is empty.');var hid=box&&box.closest('[hidden]');if(hid)hid.hidden=false;if(box){box.focus();box.scrollIntoView({block:'center'})}return null;}"
-			+ "if(window.frCodeAt&&Date.now()-window.frCodeAt>720000){alert('That code was typed more than 12 minutes ago - Annabelle would refuse it. Type the code showing now.');[c,d,e].forEach(function(x){if(x)x.value=''});if(box)box.focus();return null;}"
+			+ "if(window.frCodeAt&&Date.now()-window.frCodeAt>720000){alert('That code was typed more than 12 minutes ago - Annabelle would refuse it. Type the code showing now.');[c,d,e,g].forEach(function(x){if(x)x.value=''});if(box)box.focus();return null;}"
 			+ "return v;}"
 			+ "function frLabel(a){var n=a.Name||'';switch(a.Action){case 'createArea':return 'Make area '+n;case 'renameArea':return 'Rename area '+n+' to '+(a['New Name']||'');case 'deleteArea':return 'Delete area '+n;"
 			+ "case 'fileArrival':return n?'File '+n+' as new'+(a.Area?' in '+a.Area:''):'File a visit';case 'fileArrivals':return 'File '+(a.Arrivals||[]).length+' visits';"
-			+ "case 'discardArrival':return 'Discard a visit';case 'addCare':case 'careArea':var t=document.getElementById('frCareT');return t?t.textContent:a.Kind;case 'setAnalysis':return 'Analysis settings';case 'setAreaCare':return 'Settings of '+n;"
+			+ "case 'discardArrival':return 'Discard a visit';case 'addCare':case 'careArea':var t=document.getElementById('frCareT');return t?t.textContent:a.Kind;case 'setAnalysis':return 'Analysis settings';case 'setAreaCare':return 'Settings of '+n;case 'addRainfall':return 'Rain '+(a.mm||'')+' mm'+(a.Date?' on '+a.Date:'');case 'deleteRainfall':return 'Delete a rain entry';"
 			+ "case 'moveSubject':return 'Move to '+(a.Area||'no area');case 'renameSubject':return 'Rename to '+(a.Name||'');case 'setSize':return 'Size '+(a.Size||'');case 'startChat':return 'Start a chat';default:return a.Action;}}"
 			+ "function frQ(){try{return JSON.parse(localStorage.getItem('frQueue')||'[]')}catch(e){return []}}"
 			+ "function frQSave(q){try{localStorage.setItem('frQueue',JSON.stringify(q))}catch(e){}}"
@@ -182,7 +184,7 @@ public class FieldRecordPages {
 			+ "frQAdd(j['Action Id'],inputId?'Another photo of an input':'A new input from its photo','input');if(m)m.textContent='Queued - Annabelle checks the code, then Claude reads the label. You can carry on.';})"
 			+ ".catch(function(){if(m)m.textContent='Could not reach the receiver.'});},'image/jpeg',0.85);};"
 			+ "img.onerror=function(){if(m)m.textContent='That photo cannot be read here - try a JPEG.';};img.src=URL.createObjectURL(f);return false;}"
-			+ "document.addEventListener('DOMContentLoaded',function(){['frCode','frCode2','frCode3'].forEach(function(i){var c=document.getElementById(i);if(c){c.value='';c.addEventListener('input',function(){window.frCodeAt=Date.now()})}});frQDraw();frQPoll();});"
+			+ "document.addEventListener('DOMContentLoaded',function(){['frCode','frCode2','frCode3','frCode4'].forEach(function(i){var c=document.getElementById(i);if(c){c.value='';c.addEventListener('input',function(){window.frCodeAt=Date.now()})}});frQDraw();frQPoll();});"
 			// the Irrigate / Fertilize popup (careDialog)
 			+ "function frPad(n){return(n<10?'0':'')+n}"
 			+ "function frCare(kind,id,name,litres){var d=document.getElementById('frCareD');if(!d)return;var f=d.querySelector('form');f.dataset.kind=kind;f.dataset.id=id;f.dataset.area='';f.dataset.ids='';"
@@ -215,6 +217,11 @@ public class FieldRecordPages {
 			+ "frQAdd(j['Action Id'],'Photo of '+f.dataset.name);m.textContent='Queued - Annabelle adds it at the next Async Cycle, then Claude looks at it.';setTimeout(function(){f.closest('dialog').close()},900);})"
 			+ ".catch(function(){b.disabled=false;m.textContent='Could not reach the receiver.'});},'image/jpeg',0.85);};"
 			+ "img.onerror=function(){b.disabled=false;m.textContent='That photo cannot be read here - try a JPEG.';};img.src=URL.createObjectURL(file);return false;}"
+			// "Add Rainfall" on the Today page (2026-12-20): the day (today first), the mm, a note
+			+ "function frRain(){var d=document.getElementById('frRainD');if(!d)return false;var f=d.querySelector('form');f.reset();var t=new Date();"
+			+ "f.date.value=t.getFullYear()+'-'+frPad(t.getMonth()+1)+'-'+frPad(t.getDate());f.date.max=f.date.value;document.getElementById('frRainMsg').textContent='';d.showModal();f.mm.focus();return false;}"
+			+ "function frRainSend(f){var mm=parseFloat(String(f.mm.value).replace(',','.'));if(!(mm>0)){alert('How many mm of rain?');return false;}"
+			+ "return frAct({Action:'addRainfall',Date:f.date.value,mm:mm,Note:f.note.value},'frRainMsg');}"
 			+ "</script>";
 
 	private static final String CODE_BOX = "<form onsubmit=\"return false\"><label class=\"m\" for=\"frCode\">6-digit code (for changes)</label>"
@@ -420,7 +427,7 @@ public class FieldRecordPages {
 		JSONObject areaJson = null;
 		JSONArray all = FieldSubjects.areas(settings);
 		for (int i = 0; i < all.length(); i++) if (all.getJSONObject(i).optString("Name").equals(area)) areaJson = all.getJSONObject(i);
-		if (areaJson != null) sb.append(careStatus(FieldSubjects.areaCare(areaJson, here, FieldSubjects.dayTemperature(settings))));
+		if (areaJson != null) sb.append(careStatus(FieldSubjects.areaCare(areaJson, here, FieldSubjects.dayTemperature(settings), FieldSubjects.rainDays(settings))));
 		if (n > 0) {
 			// whole-area care (2026-12-11): one action, an entry on every plant and bed here, all or nothing;
 			// at the top of the page (2026-12-14, Ari: at the bottom it was lost below the plant cards)
@@ -548,7 +555,7 @@ public class FieldRecordPages {
 						+ "</span> <a href=\"#\" class=\"pen\" title=\"Edit name, size, area\" aria-label=\"Edit\" onclick=\"var f=document.getElementById('frEdit');f.hidden=!f.hidden;return false\">&#9998;</a>", id + "/", r.optString("Plant"))
 				+ "<p class=\"m\">" + (area.isEmpty() ? "Not in an area" : "In " + esc(area)) + (r.optString("Size").isEmpty() ? "" : " &middot; " + esc(r.optString("Size")))
 				+ " &middot; record since " + esc(r.optString("Created")) + "</p>"
-				+ "<p>" + lastIrrigationLabel(r) + "</p>"
+				+ "<p>" + irrigationLabel(r) + "</p>"
 				+ editCard(r)
 				+ careBadges(r) + careDialog() + chatCard(r));
 		JSONArray visits = r.optJSONArray("Visits");
@@ -1059,8 +1066,8 @@ public class FieldRecordPages {
 		// each area's care colour, for its pill on the Home page (2026-12-18): {"<area>": FieldSubjects.areaCare}
 		JSONObject care = new JSONObject();
 		List<JSONObject> all = FieldSubjects.subjects(settings);
-		JSONObject day = FieldSubjects.dayTemperature(settings);
-		for (int i = 0; i < a.length(); i++) care.put(a.getJSONObject(i).optString("Name"), FieldSubjects.areaCare(a.getJSONObject(i), all, day));
+		JSONObject day = FieldSubjects.dayTemperature(settings), rainDays = FieldSubjects.rainDays(settings);
+		for (int i = 0; i < a.length(); i++) care.put(a.getJSONObject(i).optString("Name"), FieldSubjects.areaCare(a.getJSONObject(i), all, day, rainDays));
 		return new JSONObject().put("Areas", areas).put("Subjects", subjects).put("Inputs", inputs).put("Arrivals", FieldSubjects.arrivals(settings).size())
 				.put("Area Care", care).toString();
 	}
@@ -1096,6 +1103,11 @@ public class FieldRecordPages {
 		for (int i = 0; i < all.length(); i++) if (all.getJSONObject(i).optString("Name").equals(area)) areaJson = all.getJSONObject(i);
 		List<JSONObject> here = new ArrayList<JSONObject>();
 		for (JSONObject r : FieldSubjects.subjects(settings)) if (area.equals(r.optString("Area"))) here.add(r);
+		// rain (2026-12-20): shown on every day that had some; when the area counts it, enough of it is an irrigation
+		JSONObject rainDays = FieldSubjects.rainDays(settings);
+		java.time.LocalDate rain = FieldSubjects.lastRainDay(areaJson, rainDays);
+		boolean rainCounts = FieldSubjects.rainCounts(areaJson);
+		double rainLeast = FieldSubjects.rainAtLeast(areaJson);
 
 		// done: day -> kind -> {"n", "litres", "who": [..], "what": set of fertilizers}
 		java.util.Map<String, java.util.Map<String, JSONObject>> done = new java.util.HashMap<String, java.util.Map<String, JSONObject>>();
@@ -1132,7 +1144,7 @@ public class FieldRecordPages {
 			long worst = -1;
 			boolean never = false;
 			for (JSONObject r : here) {
-				long d = FieldSubjects.daysSince(r, k[0]);
+				long d = FieldSubjects.daysSince(r, k[0], rain);
 				if (d < 0) never = true;
 				else worst = Math.max(worst, d);
 			}
@@ -1157,7 +1169,7 @@ public class FieldRecordPages {
 		double hot = areaJson.optDouble("Irrigate At Temperature", Double.NaN);
 		if (!Double.isNaN(hot) && !here.isEmpty()) {
 			boolean allToday = true;
-			for (JSONObject r : here) if (FieldSubjects.daysSince(r, "Irrigated") != 0) allToday = false;
+			for (JSONObject r : here) if (FieldSubjects.daysSince(r, "Irrigated", rain) != 0) allToday = false;
 			List<String> hotDays = new ArrayList<String>();
 			for (String day : new java.util.TreeSet<String>(forecast.keySet())) {
 				if (forecast.optDouble(day) < hot || (day.equals(today.toString()) && allToday)) continue;
@@ -1173,6 +1185,8 @@ public class FieldRecordPages {
 		if (areaJson.optInt("Irrigate Every Days", 0) <= 0 && areaJson.optInt("Fertilize Every Days", 0) <= 0 && Double.isNaN(hot)) {
 			sb.append("<p class=\"m\">No care settings for this area yet, so the calendar shows only what was done. Set how often in <a href=\"/fieldrecords/settings/\">Area settings</a>.</p>");
 		}
+		if (rainCounts) next.add("Rain of " + FieldSubjects.mm(rainLeast) + " mm or more in a day counts as irrigation here"
+				+ (rain == null ? "" : " - last " + dayName(rain, today) + ", " + FieldSubjects.mm(FieldSubjects.rainOn(rainDays, rain.toString())) + " mm"));
 		if (!next.isEmpty()) sb.append("<div class=\"card\">").append(String.join("<br>", next)).append("</div>");
 		String base = "/fieldrecords/area/" + enc(area) + "/calendar?m=";
 		sb.append("<div class=\"calh\"><a href=\"").append(base).append(month.minusMonths(1)).append("\" title=\"Month before\">&lsaquo;</a><h2>")
@@ -1181,7 +1195,9 @@ public class FieldRecordPages {
 				.append(month.equals(java.time.YearMonth.from(today)) ? "" : "<a href=\"" + base + java.time.YearMonth.from(today) + "\" style=\"font-size:14px\">Today</a>").append("</div>");
 		sb.append("<div class=\"leg\"><span class=\"ch done irr\">").append(ICON_DROP).append("Irrigated</span><span class=\"ch done fer\">").append(ICON_SPROUT).append("Fertilized</span>")
 				.append("<span class=\"m\">done</span><span class=\"ch todo irr\">").append(ICON_DROP).append("Irrigate</span><span class=\"ch todo fer\">").append(ICON_SPROUT)
-				.append("Fertilize</span><span class=\"m\">to do</span><span class=\"ch todo irr late\">").append(ICON_DROP).append("late</span></div>");
+				.append("Fertilize</span><span class=\"m\">to do</span><span class=\"ch todo irr late\">").append(ICON_DROP).append("late</span>")
+				.append("<span class=\"ch rain").append(rainCounts ? " counts" : "").append("\">").append(ICON_RAIN).append("rain</span>")
+				.append(rainCounts ? "<span class=\"m\">(solid blue: enough to count as irrigation)</span>" : "").append("</div>");
 		sb.append("<div class=\"cal\">");
 		for (String dn : new String[] { "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" }) sb.append("<div class=\"dn\">").append(dn).append("</div>");
 		java.time.LocalDate start = month.atDay(1);
@@ -1195,6 +1211,14 @@ public class FieldRecordPages {
 				sb.append("<span class=\"tmp").append(!Double.isNaN(hot) && t >= hot ? " hot" : "").append("\" title=\"forecast high\">").append(deg(Math.round(t))).append("&deg;</span>");
 			}
 			sb.append("</div>");
+			double mmDay = FieldSubjects.rainOn(rainDays, day);
+			if (mmDay > 0) {
+				boolean counts = rainCounts && mmDay >= rainLeast && !d.isAfter(today);
+				JSONObject rd = rainDays.optJSONObject(day);
+				sb.append("<span class=\"ch rain").append(counts ? " counts" : "").append("\" title=\"Rain ").append(FieldSubjects.mm(mmDay)).append(" mm (")
+						.append(esc(rd == null ? "" : rd.optString("Source"))).append(")").append(counts ? " - counts as irrigation" : rainCounts ? " - less than " + FieldSubjects.mm(rainLeast) + " mm, does not count" : "")
+						.append("\">").append(ICON_RAIN).append("<span class=\"t\">").append(FieldSubjects.mm(mmDay)).append(" mm</span></span>");
+			}
 			java.util.Map<String, JSONObject> dd = done.get(day);
 			for (String[] k : kinds) {
 				JSONObject x = dd == null ? null : dd.get(k[0]);
@@ -1226,6 +1250,7 @@ public class FieldRecordPages {
 		double high = forecast.optDouble(today.toString(), Double.NaN);
 		List<JSONObject> subjects = FieldSubjects.subjects(settings);
 		JSONArray areas = FieldSubjects.areas(settings);
+		JSONObject rainDays = FieldSubjects.rainDays(settings);
 		String[][] kinds = { { "Irrigated", "Irrigate Every Days", "irr", "Irrigate" }, { "Fertilized", "Fertilize Every Days", "fer", "Fertilize" } };
 		StringBuilder cards = new StringBuilder();
 		int tasks = 0, unset = 0;
@@ -1236,6 +1261,7 @@ public class FieldRecordPages {
 			for (JSONObject r : subjects) if (name.equals(r.optString("Area"))) here.add(r);
 			here.sort((x, y) -> x.optString("Plant").compareToIgnoreCase(y.optString("Plant")));
 			if (here.isEmpty()) continue;
+			java.time.LocalDate rain = FieldSubjects.lastRainDay(a, rainDays);   // 2026-12-20: enough rain is an irrigation
 			double hot = a.optDouble("Irrigate At Temperature", Double.NaN);
 			if (a.optInt("Irrigate Every Days", 0) <= 0 && a.optInt("Fertilize Every Days", 0) <= 0 && Double.isNaN(hot)) unset++;
 			StringBuilder rows = new StringBuilder();
@@ -1246,7 +1272,7 @@ public class FieldRecordPages {
 				List<String> due = new ArrayList<String>(), ids = new ArrayList<String>();
 				boolean late = false;
 				for (JSONObject r : here) {
-					long d = FieldSubjects.daysSince(r, k[0]);
+					long d = FieldSubjects.daysSince(r, k[0], rain);
 					if (d >= 0 && d < every) continue;
 					if (d < 0 || d > every) late = true;
 					due.add(subjectLink(r) + " <span class=\"m\">(" + (d < 0 ? "never" : d == 1 ? "1 day ago" : d + " days ago") + ")</span>");
@@ -1260,7 +1286,7 @@ public class FieldRecordPages {
 			if (!Double.isNaN(hot) && !Double.isNaN(high) && high >= hot) {
 				List<String> due = new ArrayList<String>(), ids = new ArrayList<String>();
 				for (JSONObject r : here) {
-					if (FieldSubjects.daysSince(r, "Irrigated") == 0 || irrigating.contains(r.optString("Record Id"))) continue;
+					if (FieldSubjects.daysSince(r, "Irrigated", rain) == 0 || irrigating.contains(r.optString("Record Id"))) continue;
 					due.add(subjectLink(r));
 					ids.add(r.optString("Record Id"));
 				}
@@ -1275,6 +1301,7 @@ public class FieldRecordPages {
 				for (JSONObject r : here) if (FieldSubjects.daysSince(r, k[0]) == 0) who.add(esc(r.optString("Plant")));
 				if (!who.isEmpty()) doneToday.add(k[0] + ": " + String.join(", ", who));
 			}
+			if (rain != null && rain.equals(today)) doneToday.add("Rain " + FieldSubjects.mm(FieldSubjects.rainOn(rainDays, today.toString())) + " mm: counts as irrigation of all " + here.size());
 			if (rows.length() == 0 && doneToday.isEmpty()) continue;
 			cards.append("<div class=\"card\"><h2><a href=\"/fieldrecords/area/").append(enc(name)).append("/\">").append(esc(name)).append("</a></h2>")
 					.append(rows.length() == 0 ? "<div class=\"m\">Nothing left to do here today.</div>" : rows.toString())
@@ -1285,11 +1312,57 @@ public class FieldRecordPages {
 		StringBuilder sb = new StringBuilder("<nav><a href=\"/fieldrecords/\">Field Records</a></nav>").append(titleBar("Today", "today/", "Today"))
 				.append("<p class=\"m\">").append(date).append(Double.isNaN(high) ? "" : " &middot; forecast high " + deg(Math.round(high)) + " &deg;C").append(" &middot; ")
 				.append(tasks == 0 ? "nothing to do" : tasks == 1 ? "1 task" : tasks + " tasks").append("</p>");
+		sb.append(rainCard(rainDays, today));
 		if (tasks == 0) sb.append("<div class=\"card\">Nothing needs irrigating or fertilizing today.</div>");
 		sb.append(cards);
 		if (tasks > 0) sb.append(careDialog());
+		sb.append(rainDialog());
 		if (unset > 0) sb.append("<p class=\"m\">").append(unset == 1 ? "1 area has" : unset + " areas have").append(" no care settings, so nothing is ever due there. Set how often in <a href=\"/fieldrecords/settings/\">Area settings</a>.</p>");
 		return page("Today", sb.toString());
+	}
+
+	// The Today page's rain (2026-12-20): today's and yesterday's, the "Add Rainfall" button, and the last week's
+	// entries - typed ones can be deleted; a day the rain gauge has a total uses it, and the typed ones only show.
+	private String rainCard(JSONObject rainDays, java.time.LocalDate today) {
+		JSONObject days = FieldSubjects.rainfall(settings).getJSONObject("Days");
+		String t = today.toString(), y = today.minusDays(1).toString();
+		JSONObject rt = rainDays.optJSONObject(t);
+		StringBuilder sb = new StringBuilder("<div class=\"card\"><div style=\"display:flex;align-items:center;gap:10px;flex-wrap:wrap\"><span class=\"ch rain\" style=\"display:inline-flex;font-size:13px\">").append(ICON_RAIN)
+				.append("<span class=\"t\">Rain today ").append(FieldSubjects.mm(FieldSubjects.rainOn(rainDays, t))).append(" mm").append(rt == null ? "" : " (" + esc(rt.optString("Source")) + ")")
+				.append(" &middot; yesterday ").append(FieldSubjects.mm(FieldSubjects.rainOn(rainDays, y))).append(" mm</span></span>")
+				.append("<button class=\"cbad rain\" style=\"margin-left:auto\" onclick=\"return frRain()\">").append(ICON_RAIN).append("Add Rainfall</button></div>");
+		StringBuilder list = new StringBuilder();
+		for (int i = 0; i < 7; i++) {
+			String day = today.minusDays(i).toString();
+			JSONObject d = days.optJSONObject(day);
+			if (d == null) continue;
+			boolean sensor = d.optJSONObject("Sensor") != null;
+			String when = dayName(today.minusDays(i), today);
+			if (sensor) list.append("<div class=\"rain-e\"><b>").append(when).append("</b> ").append(FieldSubjects.mm(d.getJSONObject("Sensor").optDouble("mm"))).append(" mm <span class=\"m\">")
+					.append(esc(d.getJSONObject("Sensor").optString("Source"))).append(", ").append(esc(d.getJSONObject("Sensor").optString("Updated"))).append("</span></div>");
+			JSONArray e = d.optJSONArray("Entries");
+			for (int j = 0; e != null && j < e.length(); j++) {
+				JSONObject x = e.getJSONObject(j);
+				list.append("<div class=\"rain-e\"").append(sensor ? " style=\"opacity:.6\" title=\"the rain gauge's total is used this day\"" : "").append("><b>").append(when).append("</b> ")
+						.append(FieldSubjects.mm(x.optDouble("mm"))).append(" mm <span class=\"m\">typed in").append(x.optString("Note").isEmpty() ? "" : " - " + esc(x.optString("Note")))
+						.append(sensor ? " (not used: the gauge has this day)" : "").append("</span> <a href=\"#\" class=\"m\" onclick=\"return confirm('Delete this rain entry?') && frAct({Action:'deleteRainfall','Rain Id':")
+						.append(jsString(x.optString("Rain Id"))).append("},'frRainList')\">delete</a></div>");
+			}
+		}
+		if (list.length() > 0) sb.append("<div style=\"margin-top:8px\">").append(list).append("</div><div id=\"frRainList\" class=\"msg\"></div>");
+		if (settings.rainSensor == null) sb.append("<div class=\"m\" style=\"margin-top:6px\">No rain gauge yet: rain is what you type in here.</div>");
+		return sb.append("</div>").toString();
+	}
+
+	private static String rainDialog() {
+		return "<dialog id=\"frRainD\"><form onsubmit=\"return frRainSend(this)\" style=\"display:block\"><h2>Add Rainfall</h2><div class=\"fi\">"
+				+ "<label>Day</label><input name=\"date\" type=\"date\" required>"
+				+ "<label>Rain (mm)</label><input name=\"mm\" type=\"number\" step=\"0.1\" min=\"0.1\" max=\"" + (long) FieldSubjects.MAX_RAIN_MM + "\" inputmode=\"decimal\" required>"
+				+ "<label>Note</label><textarea name=\"note\" rows=\"2\" maxlength=\"500\" placeholder=\"e.g. from the rain gauge in the orchard\"></textarea>"
+				+ "<label for=\"frCode4\">6-digit code</label><input id=\"frCode4\" inputmode=\"numeric\" maxlength=\"6\" autocomplete=\"one-time-code\"></div>"
+				+ "<div class=\"m\">Several entries on one day are added up. In an area with Rain counts towards irrigation, a day with enough rain counts as an irrigation of all of it.</div>"
+				+ "<div class=\"cb\"><button>Save</button><button type=\"button\" class=\"sec\" onclick=\"this.closest('dialog').close()\">Cancel</button></div>"
+				+ "<div id=\"frRainMsg\" class=\"msg\"></div></form></dialog>";
 	}
 
 	// one task: its chip, the plants and beds, and a button that records it on just those (careArea with "Record Ids")
@@ -1331,16 +1404,19 @@ public class FieldRecordPages {
 				.append("<p class=\"m\">How often each area should be irrigated and fertilized. Its pill on the Home page is <span class=\"st green\">green</span> while ")
 				.append("every plant and bed in it had it within that many days, <span class=\"st yellow\">yellow</span> up to twice that, <span class=\"st red\">red</span> after ")
 				.append("(or when one never had it). On a day whose forecast reaches the temperature you give, every plant and bed must be irrigated that day, ")
-				.append("or the pill is red. The pill shows the worst of these. Leave a box empty for no rule.</p>");
+				.append("or the pill is red. The pill shows the worst of these. Leave a box empty for no rule. ")
+				.append("Tick <b>Rain counts towards irrigation</b> for an area out in the open: a day with at least that many mm of rain ")
+				.append("(typed in with <a href=\"/fieldrecords/today/\">Today</a>'s Add Rainfall, or from the rain gauge) counts as an irrigation of every plant and bed in it.</p>");
 		JSONObject day = FieldSubjects.dayTemperature(settings);
 		sb.append("<p class=\"m\">").append(day == null ? "No forecast for today yet." : "Today's forecast reaches " + deg(day.optDouble("Max")) + " &deg;C.").append("</p>").append(CODE_BOX);
 		JSONArray areas = FieldSubjects.areas(settings);
 		List<JSONObject> subjects = FieldSubjects.subjects(settings);
+		JSONObject rainDays = FieldSubjects.rainDays(settings);
 		for (int i = 0; i < areas.length(); i++) {
 			JSONObject a = areas.getJSONObject(i);
 			String name = a.optString("Name"), msg = "frAc" + i;
 			sb.append("<div class=\"card\" id=\"area-").append(esc(name.replace(' ', '-'))).append("\"><h2><a href=\"/fieldrecords/area/").append(enc(name)).append("/\">")
-					.append(esc(name)).append("</a></h2>").append(careStatus(FieldSubjects.areaCare(a, subjects, day)))
+					.append(esc(name)).append("</a></h2>").append(careStatus(FieldSubjects.areaCare(a, subjects, day, rainDays)))
 					.append(areaCareForm(a, msg)).append("<div id=\"").append(msg).append("\" class=\"msg\"></div></div>");
 		}
 		if (areas.length() == 0) sb.append("<p class=\"m\">No areas yet.</p>");
@@ -1351,11 +1427,23 @@ public class FieldRecordPages {
 		String a = jsString(area.optString("Name"));
 		int irr = area.optInt("Irrigate Every Days", 0), fert = area.optInt("Fertilize Every Days", 0);
 		String hot = area.has("Irrigate At Temperature") ? String.valueOf(area.optDouble("Irrigate At Temperature")).replaceAll("\\.0$", "") : "";
-		return "<form class=\"acf\" onsubmit=\"return frAct({Action:'setAreaCare',Name:" + a + ",'Irrigate Every Days':this.i.value,'Fertilize Every Days':this.f.value,'Irrigate At Temperature':this.t.value},'" + msgId + "')\">"
+		return "<form class=\"acf\" onsubmit=\"return frAct({Action:'setAreaCare',Name:" + a + ",'Irrigate Every Days':this.i.value,'Fertilize Every Days':this.f.value,'Irrigate At Temperature':this.t.value,'Rain Counts':this.r.checked,'Rain At Least mm':this.rm.value},'" + msgId + "')\">"
 				+ "<label class=\"m\">Irrigate every</label><input name=\"i\" type=\"number\" min=\"0\" max=\"" + FieldSubjects.MAX_CARE_DAYS + "\" value=\"" + (irr > 0 ? irr : "") + "\"><span class=\"m\">days</span>"
 				+ "<label class=\"m\" style=\"margin-left:8px\">and when it is &ge;</label><input name=\"t\" type=\"number\" step=\"0.5\" min=\"-20\" max=\"60\" value=\"" + hot + "\"><span class=\"m\">&deg;C</span>"
 				+ "<label class=\"m\" style=\"margin-left:8px\">Fertilize every</label><input name=\"f\" type=\"number\" min=\"0\" max=\"" + FieldSubjects.MAX_CARE_DAYS + "\" value=\"" + (fert > 0 ? fert : "") + "\"><span class=\"m\">days</span>"
+				// 2026-12-20: rain counts towards irrigation, from so many mm in a day
+				+ "<div style=\"margin:6px 0\"><label><input name=\"r\" type=\"checkbox\"" + (FieldSubjects.rainCounts(area) ? " checked" : "") + "> Rain counts towards irrigation</label>"
+				+ "<label class=\"m\" style=\"margin-left:8px\">when at least</label><input name=\"rm\" type=\"number\" step=\"0.5\" min=\"0.5\" max=\"200\" value=\"" + FieldSubjects.mm(FieldSubjects.rainAtLeast(area)) + "\"><span class=\"m\">mm in a day</span></div>"
 				+ "<button>Save</button></form>";
+	}
+
+	// whole days from that day ("yyyy-MM-dd") to today, -1 when it is not a day
+	private static long daysAgo(String day) {
+		try {
+			return java.time.temporal.ChronoUnit.DAYS.between(java.time.LocalDate.parse(day), java.time.LocalDate.now());
+		} catch (Exception e) {
+			return -1;
+		}
 	}
 
 	private static String deg(double t) {
@@ -1372,6 +1460,8 @@ public class FieldRecordPages {
 			Object d = x.opt("Days");
 			String when = d == null || d == JSONObject.NULL ? "never" : ((Number) d).longValue() == 0 ? "today" : ((Number) d).longValue() == 1 ? "1 day ago" : d + " days ago";
 			if (x.optInt("Never") > 0 && d != null && d != JSONObject.NULL) when = x.optInt("Never") + " never, the rest " + when;
+			JSONObject rain = care.optJSONObject("Rain");
+			if (k[0].equals("Irrigated") && rain != null && d != null && d != JSONObject.NULL && ((Number) d).longValue() == daysAgo(rain.optString("Day"))) when += " (rain, " + FieldSubjects.mm(rain.optDouble("mm")) + " mm)";
 			sb.append("<span class=\"st ").append(x.optString("Status")).append("\" title=\"the plant or bed that waited longest\">").append(k[2]).append(" ").append(when)
 					.append(" (every ").append(care.optInt(k[1])).append(")</span>");
 		}
@@ -1383,6 +1473,11 @@ public class FieldRecordPages {
 		} else if (care.has("Irrigate At Temperature")) {
 			sb.append("<span class=\"st none\">").append(care.optBoolean("No Forecast") ? "No forecast for today" : "Not a hot day")
 					.append(" (irrigate when &ge; ").append(deg(care.optDouble("Irrigate At Temperature"))).append(" &deg;C)</span>");
+		}
+		if (care.optBoolean("Rain Counts")) {
+			JSONObject rain = care.optJSONObject("Rain");
+			sb.append("<span class=\"st none\" title=\"a day with at least this much rain counts as an irrigation here\">Rain counts (&ge; ").append(FieldSubjects.mm(care.optDouble("Rain At Least mm"))).append(" mm)")
+					.append(rain == null ? "" : ", last " + dayName(java.time.LocalDate.parse(rain.optString("Day")), java.time.LocalDate.now()) + " " + FieldSubjects.mm(rain.optDouble("mm")) + " mm").append("</span>");
 		}
 		if (sb.length() == 0) {
 			boolean rule = care.has("Irrigate Every Days") || care.has("Fertilize Every Days") || care.has("Irrigate At Temperature");
@@ -1399,7 +1494,7 @@ public class FieldRecordPages {
 		JSONObject last = n > 0 ? visits.getJSONObject(n - 1) : null;
 		StringBuilder sb = new StringBuilder("<div class=\"card\"><h2><a href=\"/fieldrecords/").append(enc(r.optString("Record Id"))).append("/\">")
 				.append(esc(r.optString("Plant"))).append("</a> <span class=\"m\">").append(esc(r.optString("Record Type", "Plant"))).append("</span></h2>")
-				.append("<div>").append(lastIrrigationLabel(r)).append("</div>")
+				.append("<div>").append(irrigationLabel(r)).append("</div>")
 				.append("<div class=\"m\">").append(n).append(n == 1 ? " visit" : " visits").append(", last ").append(esc(last == null ? "-" : shortTime(last.optString("Visit Time")))).append("</div>");
 		if (last != null) {
 			JSONObject reading = lastReading(last);
@@ -1435,6 +1530,7 @@ public class FieldRecordPages {
 	private static final String SVG = "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\">";
 	private static final String ICON_DROP = SVG + "<path d=\"M12 2.7c-3.5 4.5-6.3 8.2-6.3 11.6a6.3 6.3 0 0 0 12.6 0c0-3.4-2.8-7.1-6.3-11.6z\"/></svg>";
 	private static final String ICON_SPROUT = SVG + "<path d=\"M12 21v-9\"/><path d=\"M12 12C12 7.6 9 5 4 5c0 4.4 3 7 8 7z\"/><path d=\"M12 14c0-3.9 2.7-6.2 7.5-6.2 0 3.9-2.7 6.2-7.5 6.2z\"/></svg>";
+	private static final String ICON_RAIN = SVG + "<path d=\"M7 15a4.5 4.5 0 0 1-.6-9 6 6 0 0 1 11.3 1.5A3.8 3.8 0 0 1 17.5 15z\"/><path d=\"M8 18l-1 3\"/><path d=\"M12 18l-1 3\"/><path d=\"M16 18l-1 3\"/></svg>";
 	private static final String ICON_CAMERA = SVG + "<path d=\"M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z\"/><circle cx=\"12\" cy=\"13.5\" r=\"3.5\"/></svg>";
 
 	// "Irrigate X L" (X from Claude), "Fertilize" (green when Claude recommends it) - each opens the care popup - and
@@ -1466,16 +1562,48 @@ public class FieldRecordPages {
 	// "Last irrigation 5 days ago" and "Last fed 2 days ago" (2026-12-04, Ari): whole calendar days on Annabelle's clock,
 	// no hours. Care Times are "yyyy-MM-dd HH:mm" local; the latest Time wins (a round can be entered a day late).
 	static String lastIrrigationLabel(JSONObject r) {
-		return careAgeLabel(r, "Irrigated", "Last irrigation", "No irrigation recorded", "lirr")
-				+ " " + careAgeLabel(r, "Fertilized", "Last fed", "Never fed", "lirr fed");
+		return lastIrrigationLabel(r, null, 0);
 	}
 
-	private static String careAgeLabel(JSONObject r, String kind, String label, String none, String cls) {
+	// rainDay (2026-12-20): the latest day whose rain counts as irrigation in its area (FieldSubjects.lastRainDay), or
+	// null; when it is later than the last irrigation, the label says so: "Last irrigation yesterday (rain, 12 mm)".
+	static String lastIrrigationLabel(JSONObject r, java.time.LocalDate rainDay, double rainMm) {
+		return careAgeLabel(r, "Irrigated", "Last irrigation", "No irrigation recorded", "lirr", rainDay, rainMm)
+				+ " " + careAgeLabel(r, "Fertilized", "Last fed", "Never fed", "lirr fed", null, 0);
+	}
+
+	// the label with the rain of the subject's area
+	private String irrigationLabel(JSONObject r) {
+		java.time.LocalDate rain = null;
+		JSONObject rainDays = null;
+		String area = r.optString("Area", "");
+		JSONArray all;
+		try {
+			all = area.isEmpty() ? null : FieldSubjects.areas(settings);
+		} catch (IOException e) {
+			all = null;   // the label without the rain
+		}
+		if (all != null) {
+			for (int i = 0; i < all.length(); i++) {
+				if (!all.getJSONObject(i).optString("Name").equals(area) || !FieldSubjects.rainCounts(all.getJSONObject(i))) continue;
+				rainDays = FieldSubjects.rainDays(settings);
+				rain = FieldSubjects.lastRainDay(all.getJSONObject(i), rainDays);
+			}
+		}
+		return lastIrrigationLabel(r, rain, rain == null ? 0 : FieldSubjects.rainOn(rainDays, rain.toString()));
+	}
+
+	private static String careAgeLabel(JSONObject r, String kind, String label, String none, String cls, java.time.LocalDate rainDay, double rainMm) {
 		JSONArray care = r.optJSONArray("Care");
 		String latest = "";
 		for (int i = 0; care != null && i < care.length(); i++) {
 			JSONObject c = care.getJSONObject(i);
 			if (kind.equals(c.optString("Kind")) && c.optString("Time").compareTo(latest) > 0) latest = c.optString("Time");
+		}
+		if (rainDay != null && rainDay.toString().compareTo(latest.length() >= 10 ? latest.substring(0, 10) : "") > 0) {
+			long days = java.time.temporal.ChronoUnit.DAYS.between(rainDay, java.time.LocalDate.now());
+			return "<span class=\"" + cls + "\" title=\"rain on " + rainDay + (latest.isEmpty() ? "" : "; last irrigated " + esc(latest)) + "\">" + label + " "
+					+ (days <= 0 ? "today" : days == 1 ? "yesterday" : days + " days ago") + " (rain, " + FieldSubjects.mm(rainMm) + " mm)</span>";
 		}
 		String text;
 		if (latest.length() < 10) {
