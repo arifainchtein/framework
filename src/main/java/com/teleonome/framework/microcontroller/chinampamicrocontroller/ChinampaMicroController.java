@@ -51,7 +51,7 @@ import com.teleonome.framework.utils.Utils;
  *
  * Config parameters (Microcontroller Config Parameter denes, deneword name = dene name), all optional:
  *   Transport            http (default; the board on WiFi) or serial (RS485 / USB, later)
- *   Board Address        chinampa-watersensor.local (the board on the main house WiFi, found by mDNS)
+ *   Board Address        ChinH2O.local (the board on the main house WiFi, found by mDNS)
  *   Http Timeout Millis  5000
  *   Board Serial Port    /dev/ttyUSB0 (Transport serial)
  *   Serial Data Rate     115200 (Transport serial)
@@ -68,7 +68,7 @@ public class ChinampaMicroController extends MicroController {
 
 	private Logger logger;
 	private String transport = TRANSPORT_HTTP;
-	private String boardAddress = "chinampa-watersensor.local";
+	private String boardAddress = "ChinH2O.local";
 	private int httpTimeoutMillis = 5000;
 	private String boardSerialPort = "/dev/ttyUSB0";
 	private int serialDataRate = 115200;
