@@ -13,6 +13,7 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.List;
 
 import org.apache.log4j.Logger;
 import org.json.JSONArray;
@@ -26,6 +27,9 @@ import com.teleonome.framework.exception.MicrocontrollerCommunicationException;
 import com.teleonome.framework.hypothalamus.Hypothalamus;
 import com.teleonome.framework.microcontroller.MicroController;
 import com.teleonome.framework.microcontroller.TtySerialPort;
+import com.teleonome.framework.network.DiscoveredModule;
+import com.teleonome.framework.network.ModuleDiscovery;
+import com.teleonome.framework.security.totp.TOTP;
 import com.teleonome.framework.utils.Utils;
 
 // com.teleonome.framework.microcontroller.chinampamicrocontroller.ChinampaMicroController
@@ -49,9 +53,20 @@ import com.teleonome.framework.utils.Utils;
  * BOARD_FIELDS are passed on, so the token count always matches the sperm's Sensor Value Definitions (the pulse
  * drops a line whose token count differs). Add a field = add it here and a Sensor Value Definition in a new sperm.
  *
+ * Finding the boards (2026-12-21, Module-Discovery-Design.pdf): with Transport http, the boards are found by
+ * ModuleDiscovery (every module announcing _digitalstables._tcp with function=ChinampaWaterSensor), however many there
+ * are, and each pulse every one present is read (with a code from the customer's secret in SecretKey) and becomes a
+ * telepathon (ChinampaWaterSensorDeserializer, ChinampaTelepathonIntake), named after the board. One of them, the
+ * primary, also gives the pulse's line above, which Chinampa's own logic uses: the one whose serial is Primary Board
+ * Serial, else the one first seen (still the same one after a restart: ModuleDiscovery keeps them in
+ * DiscoveredModules.json). Board Address is only the fallback for when discovery finds no board (no avahi-browse,
+ * or firmware before 13). Having this microcontroller in the Denome is what says "this Teleonome reads
+ * ChinampaWaterSensor boards"; a Nitro will come with its own.
+ *
  * Config parameters (Microcontroller Config Parameter denes, deneword name = dene name), all optional:
  *   Transport            http (default; the board on WiFi) or serial (RS485 / USB, later)
- *   Board Address        ChinH2O.local (the board on the main house WiFi, found by mDNS)
+ *   Primary Board Serial the serial number of the board that gives the pulse's line (default: the first one seen)
+ *   Board Address        ChinH2O.local (only when discovery finds no board)
  *   Http Timeout Millis  5000
  *   Board Serial Port    /dev/ttyUSB0 (Transport serial)
  *   Serial Data Rate     115200 (Transport serial)
@@ -76,6 +91,12 @@ public class ChinampaMicroController extends MicroController {
 	private ChinampaReader reader;
 	private ChinampaWriter writer;
 	private boolean lastReachable = true;  // to log only the changes
+	private String primaryBoardSerial = "";
+	private ModuleDiscovery discovery;
+	private ChinampaTelepathonIntake telepathonIntake;
+	private ChinampaWaterSensorDeserializer deserializer;
+	private String lastPrimary = "";  // to log only the changes
+	private boolean lastUsedFallback = false;
 
 	public ChinampaMicroController(Hypothalamus h, DenomeManager d, String n) {
 		super(h, d, n);
@@ -94,6 +115,7 @@ public class ChinampaMicroController extends MicroController {
 				switch (name) {
 					case "Transport": transport = v.toLowerCase(); break;
 					case "Board Address": boardAddress = v; break;
+					case "Primary Board Serial": primaryBoardSerial = v.toLowerCase(); break;
 					case "Http Timeout Millis": httpTimeoutMillis = Integer.parseInt(v); break;
 					case "Board Serial Port": boardSerialPort = v; break;
 					case "Serial Data Rate": serialDataRate = Integer.parseInt(v); break;
@@ -112,9 +134,15 @@ public class ChinampaMicroController extends MicroController {
 			// not fatal: readBoardLine() reopens the port when the board is back
 			if (!serialPort.openPort()) logger.warn("Could not open the Chinampa board on " + boardSerialPort);
 		}
+		if (TRANSPORT_HTTP.equals(transport)) {
+			telepathonIntake = new ChinampaTelepathonIntake(aDenomeManager, hypothalamus, logger);
+			deserializer = new ChinampaWaterSensorDeserializer(aDenomeManager.getMnemosyneManager());
+			discovery = ModuleDiscovery.shared();
+		}
 		createReaderWriter();
 		logger.info("Chinampa initialised, transport=" + transport + " board="
-				+ (TRANSPORT_SERIAL.equals(transport) ? boardSerialPort : boardAddress));
+				+ (TRANSPORT_SERIAL.equals(transport) ? boardSerialPort
+						: discovery.getPresentModules(DEVICE_TYPE).size() + " found by discovery, fallback " + boardAddress));
 	}
 
 	private void createReaderWriter() {
@@ -148,10 +176,14 @@ public class ChinampaMicroController extends MicroController {
 	 */
 	String buildSensorLine() {
 		String boardLine = null;
-		try {
-			boardLine = TRANSPORT_SERIAL.equals(transport) ? readBoardLineSerial() : readBoardLineHttp();
-		} catch (IOException e) {
-			if (lastReachable) logger.warn("Chinampa board not answering (" + transport + "): " + e.getMessage());
+		if (TRANSPORT_HTTP.equals(transport)) {
+			boardLine = readDiscoveredBoards();
+		} else {
+			try {
+				boardLine = readBoardLineSerial();
+			} catch (IOException e) {
+				if (lastReachable) logger.warn("Chinampa board not answering (" + transport + "): " + e.getMessage());
+			}
 		}
 		String[] fields = boardLine == null ? null : boardFields(boardLine);
 		boolean reachable = fields != null;
@@ -173,13 +205,101 @@ public class ChinampaMicroController extends MicroController {
 		return Arrays.copyOf(tokens, BOARD_FIELDS);
 	}
 
-	private String readBoardLineHttp() throws IOException {
-		HttpURLConnection c = (HttpURLConnection) new URL("http://" + boardAddress + "/api/sensordata").openConnection();
+	/**
+	 * Reads every board discovery has found and makes each a telepathon; returns the primary's line (null if it did
+	 * not answer). Without any board found, reads Board Address as before (no telepathon then: its serial is unknown).
+	 */
+	private String readDiscoveredBoards() {
+		List<DiscoveredModule> boards = discovery.getPresentModules(DEVICE_TYPE);
+		if (boards.isEmpty()) {
+			if (!lastUsedFallback) logger.info("Chinampa: discovery finds no " + DEVICE_TYPE + ", reading Board Address " + boardAddress);
+			lastUsedFallback = true;
+			try {
+				return readBoardLineHttp("http://" + boardAddress + "/api/sensordata");
+			} catch (IOException e) {
+				if (lastReachable) logger.warn("Chinampa board not answering at " + boardAddress + ": " + e.getMessage());
+				return null;
+			}
+		}
+		if (lastUsedFallback) logger.info("Chinampa: discovery finds " + boards.size() + " " + DEVICE_TYPE + ", no longer reading Board Address");
+		lastUsedFallback = false;
+
+		DiscoveredModule primary = choosePrimary(boards);
+		if (!primary.getSerial().equals(lastPrimary)) {
+			logger.info("Chinampa: primary board (the pulse's line) is " + primary);
+			lastPrimary = primary.getSerial();
+		}
+		String code = currentCode();
+		String primaryLine = null;
+		boolean changed = false;
+		for (DiscoveredModule board : boards) {
+			String line = null;
+			String state;
+			long now = System.currentTimeMillis();
+			try {
+				String path = board.getDataPath().isEmpty() ? "/api/sensordata" : board.getDataPath();
+				line = readBoardLineHttp(board.getBaseUrl() + path + (code == null ? "" : "?code=" + code));
+				state = boardFields(line) == null ? DiscoveredModule.READ_NOT_ANSWERING : DiscoveredModule.READ_READING;
+			} catch (UnauthorizedException e) {
+				state = DiscoveredModule.READ_WRONG_SECRET;
+			} catch (IOException e) {
+				state = DiscoveredModule.READ_NOT_ANSWERING;
+			}
+			if (board.setReadState(state, now)) {
+				changed = true;
+				logger.info("Chinampa: " + board.getName() + " (" + board.getSerial() + ") " + state
+						+ (DiscoveredModule.READ_WRONG_SECRET.equals(state) ? ": it has another customer's secret, or none (Allocate Customer)" : ""));
+			}
+			if (!DiscoveredModule.READ_READING.equals(state)) continue;
+			if (board == primary) primaryLine = line;
+			try {
+				JSONObject telepathon = deserializer.deserialise(aDenomeManager.getDenomeName(), line, board);
+				if (telepathon != null) telepathonIntake.accept(telepathon, deserializer.getSourceoriginaltime(), line);
+			} catch (Exception e) {
+				logger.warn("Chinampa: could not take " + board.getName() + "'s reading: " + Utils.getStringException(e));
+			}
+		}
+		if (changed) discovery.save();
+		return primaryLine;
+	}
+
+	/** Primary Board Serial if it is present, else the board first seen (then the lowest serial). */
+	private DiscoveredModule choosePrimary(List<DiscoveredModule> boards) {
+		DiscoveredModule best = null;
+		for (DiscoveredModule b : boards) {
+			if (b.getSerial().equals(primaryBoardSerial)) return b;
+			if (best == null || b.getFirstSeen() < best.getFirstSeen()
+					|| (b.getFirstSeen() == best.getFirstSeen() && b.getSerial().compareTo(best.getSerial()) < 0)) best = b;
+		}
+		return best;
+	}
+
+	/** The current code from the customer's secret (SecretKey, read each pulse: Allocate Teleonome needs no restart). */
+	private String currentCode() {
+		try {
+			String secret = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(Utils.getLocalDirectory() + "SecretKey")), StandardCharsets.UTF_8).trim();
+			if (secret.isEmpty()) return null;
+			return new TOTP().generateCurrentNumberFromBase32(secret);
+		} catch (Exception e) {
+			logger.debug("Chinampa: no code (SecretKey): " + e.getMessage());
+			return null;
+		}
+	}
+
+	/** HTTP 401: the board wants a code from another secret. */
+	static class UnauthorizedException extends IOException {
+		private static final long serialVersionUID = 1L;
+		UnauthorizedException() { super("HTTP 401"); }
+	}
+
+	private String readBoardLineHttp(String url) throws IOException {
+		HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
 		c.setConnectTimeout(httpTimeoutMillis);
 		c.setReadTimeout(httpTimeoutMillis);
 		c.setRequestProperty("Accept", "text/plain");
 		try {
 			int code = c.getResponseCode();
+			if (code == 401) throw new UnauthorizedException();
 			if (code != 200) throw new IOException("HTTP " + code);
 			try (InputStream in = c.getInputStream()) {
 				ByteArrayOutputStream out = new ByteArrayOutputStream();

@@ -21,6 +21,11 @@ public class DiscoveredModule {
 	/** Seen before, missing from ModuleDiscovery.SCANS_BEFORE_NOT_PRESENT scans in a row. */
 	public static final String NOT_PRESENT = "Not present";
 
+	// What the reader of its function last found (Module-Discovery-Design.pdf, section 5); empty until it is read
+	public static final String READ_READING = "Reading";
+	public static final String READ_WRONG_SECRET = "Wrong secret";
+	public static final String READ_NOT_ANSWERING = "Not answering";
+
 	private final String serial;
 	private List<String> functions = new ArrayList<String>();
 	private String name = "";
@@ -35,6 +40,9 @@ public class DiscoveredModule {
 	private long firstSeen;
 	private long lastSeen;
 	private int missedScans;
+	private String readState = "";
+	private long readStateSince;
+	private long lastRead;
 
 	public DiscoveredModule(String serial) {
 		this.serial = serial;
@@ -64,6 +72,39 @@ public class DiscoveredModule {
 	private static String value(Map<String, String> txt, String key) {
 		String v = txt.get(key);
 		return v == null ? "" : v.trim();
+	}
+
+	/** Set by the reader of its function after each attempt; returns true when the state changed (to log once). */
+	public synchronized boolean setReadState(String state, long now) {
+		if (READ_READING.equals(state)) lastRead = now;
+		if (state.equals(readState)) return false;
+		readState = state;
+		readStateSince = now;
+		return true;
+	}
+
+	public String getReadState() { return readState; }
+	public long getReadStateSince() { return readStateSince; }
+	public long getLastRead() { return lastRead; }
+
+	/** Back from DiscoveredModules.json after a restart: what it was, Not present until a scan sees it again. */
+	static DiscoveredModule fromJSON(JSONObject o) {
+		DiscoveredModule m = new DiscoveredModule(o.getString("Serial"));
+		JSONArray f = o.optJSONArray("Functions");
+		for (int i = 0; f != null && i < f.length(); i++) m.functions.add(f.getString(i));
+		m.name = o.optString("Name", "");
+		m.host = o.optString("Host", "");
+		m.address = o.optString("Address", "");
+		m.port = o.optInt("Port", 80);
+		m.proto = o.optString("Proto", "");
+		m.hardware = o.optString("Hardware", "");
+		m.firmware = o.optString("Firmware", "");
+		m.dataPath = o.optString("Data Path", "");
+		m.firstSeen = o.optLong("First Seen", 0);
+		m.lastSeen = o.optLong("Last Seen", 0);
+		m.lastRead = o.optLong("Last Read", 0);
+		m.missedScans = ModuleDiscovery.SCANS_BEFORE_NOT_PRESENT;
+		return m;
 	}
 
 	void missedScan() {
@@ -110,6 +151,9 @@ public class DiscoveredModule {
 		o.put("Last Seen", lastSeen);
 		o.put("Missed Scans", missedScans);
 		o.put("State", getState());
+		o.put("Read State", readState);
+		o.put("Read State Since", readStateSince);
+		o.put("Last Read", lastRead);
 		return o;
 	}
 

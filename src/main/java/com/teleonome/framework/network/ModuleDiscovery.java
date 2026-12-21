@@ -72,6 +72,45 @@ public class ModuleDiscovery extends Thread {
 		this.registryFile = registryFile;
 	}
 
+	private static ModuleDiscovery shared;
+
+	/**
+	 * The one ModuleDiscovery of this Hypothalamus, started the first time a reader asks for it (2026-12-21: by
+	 * ChinampaMicroController). It reloads the last DiscoveredModules.json, so a module seen before a restart is still
+	 * listed (Not present until a scan sees it again, which avahi's cache makes the first scan), and scans once before
+	 * returning, so the first pulse already has the modules.
+	 */
+	public static synchronized ModuleDiscovery shared() {
+		if (shared == null) {
+			shared = new ModuleDiscovery();
+			shared.loadRegistry();
+			shared.scan();
+			shared.start();
+		}
+		return shared;
+	}
+
+	/** Reads DiscoveredModules.json back, if there is one. */
+	synchronized void loadRegistry() {
+		if (registryFile == null || !registryFile.isFile()) return;
+		try {
+			JSONObject o = new JSONObject(new String(Files.readAllBytes(registryFile.toPath()), StandardCharsets.UTF_8));
+			JSONArray a = o.optJSONArray("Modules");
+			for (int i = 0; a != null && i < a.length(); i++) {
+				DiscoveredModule m = DiscoveredModule.fromJSON(a.getJSONObject(i));
+				modules.put(m.getSerial(), m);
+			}
+			logger.info("ModuleDiscovery: " + modules.size() + " module(s) known from " + registryFile);
+		} catch (Exception e) {
+			logger.warn("ModuleDiscovery: could not read " + registryFile + ", starting empty: " + e.getMessage());
+		}
+	}
+
+	/** Writes the registry now (a reader calls it after changing a module's read state). */
+	public synchronized void save() {
+		writeRegistry();
+	}
+
 	@Override
 	public void run() {
 		while (running) {
@@ -170,7 +209,7 @@ public class ModuleDiscovery extends Thread {
 		return o;
 	}
 
-	private void writeRegistry() {
+	private synchronized void writeRegistry() {
 		if (registryFile == null) return;
 		try {
 			File tmp = new File(registryFile.getAbsolutePath() + ".tmp");
