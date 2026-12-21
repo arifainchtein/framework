@@ -369,12 +369,6 @@ public class PulseThread extends Thread{
 			this.aDenomeManager.disallowExternalData();
 			denomeIdentityValue = this.aDenomeManager.getInitialIdentityState();
 			logger.debug("denomeIdentityValue=" + denomeIdentityValue + " initOperationalMode" + anHypothalamus.initOperationalMode);
-			if(anHypothalamus.initOperationalMode == null || anHypothalamus.initOperationalMode.trim().equals("")){
-				// 2026-12-20 (Chinampa): no InitOperationalMode file (startteleonome.sh writes it from the Denome at boot).
-				// Without this the first pulse died here with a NullPointerException and the Teleonome never pulsed.
-				logger.warn("InitOperationalMode is missing or empty, using the Denome's Initial Identity Mode " + denomeIdentityValue);
-				anHypothalamus.initOperationalMode = denomeIdentityValue;
-			}
 			if(!anHypothalamus.initOperationalMode.equals(denomeIdentityValue)){
 				//
 				// if we are here it means that we are not in the right mode
