@@ -6149,7 +6149,7 @@ public class DenomeManager {
 							rangeMaximum = (Double) extractDeneWordValueFromDene(currentlyProcessingSensorValueDene,TeleonomeConstants.SENSOR_VALUE_RANGE_MAXIMUM);
 						}catch(java.lang.ClassCastException e) {
 							logger.debug("class cast exception to double,inputLine=" + inputLine);
-							rangeMaximum = ((Integer) extractDeneWordValueFromDene(currentlyProcessingSensorValueDene,TeleonomeConstants.SENSOR_VALUE_RANGE_MAXIMUM)).doubleValue();
+							rangeMaximum = ((Number) extractDeneWordValueFromDene(currentlyProcessingSensorValueDene,TeleonomeConstants.SENSOR_VALUE_RANGE_MAXIMUM)).doubleValue();  // Number, not Integer (2026-12-21): a limit above 2147483647 (Chinampa's Board UTC / Uptime, 4294967295) is a Long and crashed every pulse
 						}
 					}
 
@@ -6162,7 +6162,7 @@ public class DenomeManager {
 							rangeMinimum = (Double) extractDeneWordValueFromDene(currentlyProcessingSensorValueDene,TeleonomeConstants.SENSOR_VALUE_RANGE_MINIMUM);
 						}catch(java.lang.ClassCastException e) {
 							logger.debug("class cast exception to double,inputLine=" + inputLine);
-							rangeMinimum = ((Integer) extractDeneWordValueFromDene(currentlyProcessingSensorValueDene,TeleonomeConstants.SENSOR_VALUE_RANGE_MINIMUM)).doubleValue();
+							rangeMinimum = ((Number) extractDeneWordValueFromDene(currentlyProcessingSensorValueDene,TeleonomeConstants.SENSOR_VALUE_RANGE_MINIMUM)).doubleValue();  // Number, not Integer (2026-12-21): a limit above 2147483647 (Chinampa's Board UTC / Uptime, 4294967295) is a Long and crashed every pulse
 						}
 					}
 				}catch(NullPointerException e){
