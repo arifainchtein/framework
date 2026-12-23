@@ -23,6 +23,7 @@ import org.json.JSONObject;
 import com.teleonome.framework.TeleonomeConstants;
 import com.teleonome.framework.denome.DenomeManager;
 import com.teleonome.framework.denome.DenomeUtils;
+import com.teleonome.framework.denome.Identity;
 import com.teleonome.framework.exception.MicrocontrollerCommunicationException;
 import com.teleonome.framework.hypothalamus.Hypothalamus;
 import com.teleonome.framework.microcontroller.MicroController;
@@ -48,6 +49,10 @@ import com.teleonome.framework.utils.Utils;
  *   13 Board IP Address                   14 Board Uptime s
  * and this class adds
  *   15 Board Reachable (true / false)
+ * and, once ChinampaFish.sperm is in the Denome (its Sensor Value Definitions ask for them),
+ *   16 pH Status   17 Water Temperature Status   18 Dissolved Oxygen Status   19 DO Saturation Status
+ * green / yellow / red / grey for the chosen fish (ChinampaFishStatus). Without the sperm they are not sent, so this
+ * version works before and after it is fertilized.
  * A reading the board does not have is an empty field, and the pulse keeps the last value of an empty field, so
  * Board Reachable is the field that says the others are stale. Newer firmware may append fields: only the first
  * BOARD_FIELDS are passed on, so the token count always matches the sperm's Sensor Value Definitions (the pulse
@@ -75,6 +80,9 @@ public class ChinampaMicroController extends MicroController {
 
 	public static final String DEVICE_TYPE = "ChinampaWaterSensor";
 	public static final int BOARD_FIELDS = 14;
+	/** The readings that get a status, positions 16-19 in this order (append only), and their fields in the board's line. */
+	private static final String[] STATUS_READINGS = { "pH", "Water Temperature", "Dissolved Oxygen", "DO Saturation" };
+	private static final int[] STATUS_FIELDS = { 4, 6, 8, 9 };
 	public static final String TRANSPORT_HTTP = "http";
 	public static final String TRANSPORT_SERIAL = "serial";
 	private static final long SERIAL_READ_TIMEOUT_MILLIS = 500;
@@ -97,10 +105,14 @@ public class ChinampaMicroController extends MicroController {
 	private ChinampaWaterSensorDeserializer deserializer;
 	private String lastPrimary = "";  // to log only the changes
 	private boolean lastUsedFallback = false;
+	private ChinampaFishStatus fishStatus;
 
 	public ChinampaMicroController(Hypothalamus h, DenomeManager d, String n) {
 		super(h, d, n);
 		logger = Logger.getLogger(getClass());
+		fishStatus = new ChinampaFishStatus((chain, dene, word) -> aDenomeManager.getDeneWordAttributeByIdentity(
+				new Identity(aDenomeManager.getDenomeName(), TeleonomeConstants.NUCLEI_PURPOSE, chain, dene, word),
+				TeleonomeConstants.DENEWORD_VALUE_ATTRIBUTE), logger);
 	}
 
 	@Override
@@ -172,7 +184,8 @@ public class ChinampaMicroController extends MicroController {
 
 	/**
 	 * The pulse's GetSensorData answer: the board's first BOARD_FIELDS fields plus Board Reachable, always
-	 * BOARD_FIELDS + 1 tokens. When the board does not answer: empty board fields and false.
+	 * BOARD_FIELDS + 1 tokens, then the fish statuses if the Denome asks for them. When the board does not answer:
+	 * empty board fields and false.
 	 */
 	String buildSensorLine() {
 		String boardLine = null;
@@ -193,7 +206,18 @@ public class ChinampaMicroController extends MicroController {
 			fields = new String[BOARD_FIELDS];
 			Arrays.fill(fields, "");
 		}
-		return String.join("#", fields) + "#" + reachable;
+		String sensorLine = String.join("#", fields) + "#" + reachable;
+		if (!wantsFishStatus()) return sensorLine;
+		String[] values = new String[STATUS_READINGS.length];
+		for (int i = 0; i < values.length; i++) values[i] = fields[STATUS_FIELDS[i]];
+		return sensorLine + "#" + String.join("#", fishStatus.statuses(STATUS_READINGS, values, System.currentTimeMillis()));
+	}
+
+	/** True once ChinampaFish.sperm's Sensor Value Definitions are in the Denome: the pulse drops a line with other than the number of tokens it expects. */
+	private boolean wantsFishStatus() {
+		List<?> expected = aDenomeManager.getSensorsDeneWordsBySensorRequestQueuePositionByMicroControllerPointer(
+				"@" + aDenomeManager.getDenomeName() + ":" + TeleonomeConstants.NUCLEI_INTERNAL + ":" + TeleonomeConstants.DENECHAIN_COMPONENTS + ":" + getName());
+		return expected != null && expected.size() == BOARD_FIELDS + 1 + STATUS_READINGS.length;
 	}
 
 	/** The first BOARD_FIELDS fields of a board line, or null if it is not one. */
