@@ -563,6 +563,33 @@ public class FieldSubjects {
 		}
 	}
 
+	// When something was last done with this plant or bed itself, in epoch millis (0: never), for the area page's "Latest
+	// activity" order (2026-12-27): its newest visit (soil sample or photo) or care entry. Not "Last Updated", which a
+	// rename or an analysis also moves; and not care with a "Round Id" (the whole area, or a care round), which would put
+	// every plant at the same time and bury the few that were sampled. The twin of farm-fieldrecords.js lastActivity.
+	public static long lastActivity(JSONObject r) {
+		long latest = 0;
+		JSONArray visits = r.optJSONArray("Visits");
+		for (int i = 0; visits != null && i < visits.length(); i++) {
+			try {
+				latest = Math.max(latest, java.time.OffsetDateTime.parse(visits.getJSONObject(i).optString("Visit Time")).toInstant().toEpochMilli());
+			} catch (java.time.format.DateTimeParseException e) {
+				// a visit without a readable time does not count
+			}
+		}
+		JSONArray care = r.optJSONArray("Care");
+		for (int i = 0; care != null && i < care.length(); i++) {
+			JSONObject c = care.getJSONObject(i);
+			if (!c.optString("Round Id").isEmpty()) continue;
+			try {
+				latest = Math.max(latest, java.time.LocalDateTime.parse(c.optString("Time").replace(' ', 'T')).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli());
+			} catch (java.time.format.DateTimeParseException e) {
+				// nor care without one
+			}
+		}
+		return latest;
+	}
+
 	// A new subject; its id comes from its name, made unique if a subject of another name already has it.
 	public static String createSubject(FieldPacketSettings s, String name, String type, String area) throws IOException, FieldPacketException {
 		name = name == null ? "" : name.trim();

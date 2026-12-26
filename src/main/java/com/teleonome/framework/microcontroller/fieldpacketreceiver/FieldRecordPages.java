@@ -418,6 +418,21 @@ public class FieldRecordPages {
 				+ "<button>Create area</button></form><div id=\"frNewArea\" class=\"msg\"></div>";
 	}
 
+	private static final String SORT_PILLS = "<div class=\"tbb\" id=\"frSortB\" style=\"align-items:center;margin:12px 0\"><span class=\"m\">Sort</span>"
+			+ "<a href=\"#\" data-s=\"name\" class=\"on\" onclick=\"return frSort('name')\">A&ndash;Z</a>"
+			+ "<a href=\"#\" data-s=\"latest\" onclick=\"return frSort('latest')\" title=\"newest soil sample, photo or own care first; care given to the whole area or in a care round does not count\">Latest activity</a></div>";
+	// The cards arrive in A-Z order; data-i keeps that order, for ties and for going back to it.
+	private static final String SORT_SCRIPT = "<script>"
+			+ "function frSort(by){var box=document.getElementById('frCards'),c=Array.prototype.slice.call(box.children);"
+			+ "c.forEach(function(x,i){if(!x.hasAttribute('data-i'))x.setAttribute('data-i',i)});"
+			+ "function v(x,k){return Number(x.getAttribute(k))}"
+			+ "c.sort(function(x,y){return (by==='latest'?v(y,'data-t')-v(x,'data-t'):0)||v(x,'data-i')-v(y,'data-i')});"
+			+ "c.forEach(function(x){box.appendChild(x)});"
+			+ "document.querySelectorAll('#frSortB a').forEach(function(a){a.className=a.getAttribute('data-s')===by?'on':''});"
+			+ "try{localStorage.setItem('frSort',by)}catch(e){}return false;}"
+			+ "try{if(localStorage.getItem('frSort')==='latest')frSort('latest')}catch(e){}"
+			+ "</script>";
+
 	private String areaPage(String area) throws IOException {
 		if (!FieldSubjects.areaExists(settings, area)) return page("No such area", "<nav><a href=\"/fieldrecords/\">Field Records</a></nav><p>There is no area " + esc(area) + ".</p>");
 		StringBuilder sb = new StringBuilder("<nav><a href=\"/fieldrecords/\">Field Records</a></nav>" + titleBar(esc(area), "area/" + area + "/", area) + areaPills(area, false));
@@ -437,7 +452,14 @@ public class FieldRecordPages {
 					.append("<button class=\"cbad\" onclick=\"return frCareArea('Fertilized',").append(aj).append(",").append(n).append(")\">").append(ICON_SPROUT).append("Fertilize all</button>")
 					.append("</div><div class=\"m\">The same litres (or fertilizer) recorded on each one.</div></div>");
 		}
-		for (JSONObject r : here) sb.append(subjectCard(r));
+		// A-Z, or latest activity first (2026-12-27, Ari: "yesterday I took soil samples on some of the trees, I don't
+		// remember which"): sorted in the browser, which remembers the choice (localStorage frSort) for every area
+		here.sort((x, y) -> x.optString("Plant").compareToIgnoreCase(y.optString("Plant")));
+		if (n > 1) sb.append(SORT_PILLS);
+		sb.append("<div id=\"frCards\">");
+		for (JSONObject r : here) sb.append("<div data-t=\"").append(FieldSubjects.lastActivity(r)).append("\">").append(subjectCard(r)).append("</div>");
+		sb.append("</div>");
+		if (n > 1) sb.append(SORT_SCRIPT);
 		if (n > 0) sb.append(careDialog());
 		if (n == 0) sb.append("<p class=\"m\">No plants or beds here yet. File one from <a href=\"/fieldrecords/arrivals/\">Arrivals</a>, or Move one here from its page.</p>");
 		String a = jsString(area);
