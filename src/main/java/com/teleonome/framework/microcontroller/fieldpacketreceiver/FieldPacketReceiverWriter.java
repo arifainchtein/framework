@@ -286,6 +286,7 @@ public class FieldPacketReceiverWriter extends BufferedWriter {
 					.put(DenomeUtils.buildDeneWordJSONObject("Rain Sensor", settings.rainSensor == null ? "" : settings.rainSensor, null, TeleonomeConstants.DATATYPE_STRING, true))));
 			chains.put(FIELD_RECORDS_CHAIN, base);
 			JSONArray areas = FieldSubjects.areas(settings);
+			JSONObject accepted = IrrigationSchedule.accepted(settings);
 			for (int i = 0; i < areas.length(); i++) {
 				JSONObject area = areas.getJSONObject(i);
 				JSONArray denes = new JSONArray();
@@ -302,6 +303,19 @@ public class FieldPacketReceiverWriter extends BufferedWriter {
 					words.put(DenomeUtils.buildDeneWordJSONObject("Rain At Least", "" + FieldSubjects.rainAtLeast(area), "mm", TeleonomeConstants.DATATYPE_DOUBLE, true));
 				}
 				denes.put(new JSONObject().put(TeleonomeConstants.DENE_NAME_ATTRIBUTE, "Area").put("DeneWords", words));
+				// the accepted irrigation schedule (2026-12-27), only while it is in force - what Annabelle is to send to
+				// Edna, the irrigation controller. Schedule: [["yyyy-MM-dd", litres for each plant], ..] in order, [] = none
+				JSONObject days = IrrigationSchedule.acceptedDays(accepted, area.optString("Name"));
+				if (days != null) {
+					JSONArray list = new JSONArray();
+					for (String d : new java.util.TreeSet<String>(days.keySet())) list.put(new JSONArray().put(d).put(days.getJSONObject(d).optDouble("Litres")));
+					denes.put(new JSONObject().put(TeleonomeConstants.DENE_NAME_ATTRIBUTE, "Irrigation Schedule").put("DeneWords", new JSONArray()
+							.put(DenomeUtils.buildDeneWordJSONObject("Accepted", accepted.optString("Accepted At"), null, TeleonomeConstants.DATATYPE_STRING, true))
+							.put(DenomeUtils.buildDeneWordJSONObject("First Day", accepted.getJSONArray("Dates").optString(0), null, TeleonomeConstants.DATATYPE_STRING, true))
+							.put(DenomeUtils.buildDeneWordJSONObject("Last Day", IrrigationSchedule.lastDate(accepted), null, TeleonomeConstants.DATATYPE_STRING, true))
+							.put(DenomeUtils.buildDeneWordJSONObject("Columns", "date,litres", null, TeleonomeConstants.DATATYPE_STRING, true))
+							.put(DenomeUtils.buildDeneWordJSONObject("Schedule", list.toString(), null, TeleonomeConstants.DATATYPE_STRING, true))));
+				}
 				chains.put(FIELD_RECORDS_CHAIN + " " + area.optString("Name"), denes);
 			}
 			for (JSONObject r : FieldSubjects.subjects(settings)) {
@@ -360,6 +374,7 @@ public class FieldPacketReceiverWriter extends BufferedWriter {
 			List<String> columns = java.util.Arrays.asList(String.valueOf(word(best, "Columns") == null ? "dt,temperature" : word(best, "Columns")).replace(" ", "").split(","));
 			int dt = columns.indexOf("dt"), temp = columns.indexOf("temperature");
 			long offset = (long) number(word(best, "Time Zone Offset"), 0);
+			IrrigationSchedule.noteForecast(settings, rows, columns, offset, bestAt);   // rain, wind, humidity too (2026-12-27)
 			java.time.LocalDate today = java.time.LocalDate.now();
 			double max = Double.NaN;
 			JSONObject days = new JSONObject();   // every day's highest, for the area calendar (2026-12-18)

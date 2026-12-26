@@ -77,7 +77,7 @@ public class FieldChats {
 		String id = "chat-" + java.util.UUID.randomUUID().toString().replace("-", "");
 		JSONObject chat = new JSONObject().put("Chat Id", id).put("Record Id", recordId).put("Plant", record.optString("Plant"))
 				.put("Created", FieldSubjects.now()).put("Created Ms", System.currentTimeMillis())
-				.put("Context", context(record)).put("Photos", photos(s, recordId, record))
+				.put("Context", context(record) + IrrigationSchedule.forPlant(s, record.optString("Area"))).put("Photos", photos(s, recordId, record))
 				.put("Pending", false).put("Messages", new JSONArray());
 		write(s, chat);
 		return id + ": a chat about " + record.optString("Plant");

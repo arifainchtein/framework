@@ -30,6 +30,7 @@ import org.json.JSONObject;
 import com.teleonome.framework.microcontroller.fieldpacketreceiver.FieldPacketSettings;
 import com.teleonome.framework.microcontroller.fieldpacketreceiver.FieldPacketStore;
 import com.teleonome.framework.microcontroller.fieldpacketreceiver.FieldSubjects;
+import com.teleonome.framework.microcontroller.fieldpacketreceiver.IrrigationSchedule;
 import com.teleonome.framework.utils.Utils;
 
 /**
@@ -44,7 +45,9 @@ import com.teleonome.framework.utils.Utils;
  *     "visits": [packet ids], "photos": [files], "size", "care": [as in record.json], "recommendation",
  *     "areaCare"?}]}: what exists now. areaCare (2026-12-18), on each plant or bed of an area that has care settings:
  *     {"irrigateEveryDays"?, "fertilizeEveryDays"?, "irrigateAtTemperature"?, "dayTemperature"?: {"date", "max"},
- *     "rainCounts"?, "rainAtLeastMm"?, "rain"?: {"yyyy-MM-dd": mm} the site's rain of the last 62 days (2026-12-20)} - so
+ *     "rainCounts"?, "rainAtLeastMm"?, "rain"?: {"yyyy-MM-dd": mm} the site's rain of the last 62 days (2026-12-20),
+ *     "schedule"?: {"last": "yyyy-MM-dd", "days": {"yyyy-MM-dd": litres each}} the accepted irrigation schedule while it
+ *     is in force (2026-12-27, IrrigationSchedule), in place of the two irrigation rules} - so
  *     the farm page colours the area's pill as Annabelle does, with no new column in devicesheart's tables. devicesheart drops the visits and photos it has
  *     for this Teleonome that are not listed, so what is deleted or moved here goes there too.</li>
  * <li>"visit/&lt;record id&gt;/&lt;packet id&gt;" - {"recordId", "packetId", "visit"}: the visit as in record.json
@@ -255,8 +258,14 @@ public class FieldRecordsSync {
 	// temperature rule - the index changes when it does, so it goes again then.
 	// rain (2026-12-20): on every area, for the calendar's rain chips; rainCounts / rainAtLeastMm when the area counts
 	// rain as irrigation (FieldSubjects.lastRainDay)
-	private static JSONObject careSettings(JSONObject area, File root, JSONObject rain) {
+	private static JSONObject careSettings(JSONObject area, File root, JSONObject rain, JSONObject accepted) {
 		JSONObject c = new JSONObject();
+		JSONObject days = IrrigationSchedule.acceptedDays(accepted, area.optString("Name"));
+		if (days != null) {
+			JSONObject litres = new JSONObject();
+			for (String d : days.keySet()) litres.put(d, days.getJSONObject(d).optDouble("Litres"));
+			c.put("schedule", new JSONObject().put("last", IrrigationSchedule.lastDate(accepted)).put("days", litres));
+		}
 		if (rain != null && rain.length() > 0) c.put("rain", rain);
 		if (FieldSubjects.rainCounts(area)) c.put("rainCounts", true).put("rainAtLeastMm", FieldSubjects.rainAtLeast(area));
 		if (area.optInt("Irrigate Every Days", 0) > 0) c.put("irrigateEveryDays", area.optInt("Irrigate Every Days"));
@@ -290,12 +299,13 @@ public class FieldRecordsSync {
 			if (areasFile.isFile()) {
 				JSONArray a = new JSONObject(FileUtils.readFileToString(areasFile, StandardCharsets.UTF_8)).optJSONArray("Areas");
 				JSONObject rain = new JSONObject(), rainDays = FieldSubjects.rainDays(root);
+				JSONObject accepted = IrrigationSchedule.accepted(root);
 				String since = java.time.LocalDate.now().minusDays(62).toString();
 				for (String day : rainDays.keySet()) if (day.compareTo(since) >= 0) rain.put(day, FieldSubjects.rainOn(rainDays, day));
 				for (int i = 0; a != null && i < a.length(); i++) {
 					JSONObject area = a.optJSONObject(i);
 					if (area != null && !area.optString("Name").isEmpty()) areas.put(area.optString("Name"));
-					JSONObject c = area == null ? null : careSettings(area, root, rain);
+					JSONObject c = area == null ? null : careSettings(area, root, rain, accepted);
 					if (c != null) areaCare.put(area.optString("Name"), c);
 				}
 			}

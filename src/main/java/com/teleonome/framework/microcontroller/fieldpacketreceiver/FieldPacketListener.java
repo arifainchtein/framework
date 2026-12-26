@@ -72,6 +72,7 @@ public class FieldPacketListener {
 		server.createContext("/fieldinputphoto", this::handleInputPhoto);
 		server.createContext("/fieldplantphoto", this::handleInputPhoto);
 		server.createContext("/fieldchat", this::handleChat);
+		server.createContext("/fieldirrigation", this::handleIrrigation);
 		final FieldRecordPages pages = new FieldRecordPages(settings);
 		server.createContext("/fieldrecords", ex -> {
 			try {
@@ -307,6 +308,29 @@ public class FieldPacketListener {
 			reply(ex, 200, FieldRecordChat.ask(settings, chatId, text));
 		} catch (Throwable e) {  // e.g. the Anthropic SDK missing from the jar
 			logger.warn("Chat question failed: " + e);
+			reply(ex, 500, status("Error", null, String.valueOf(e)));
+		}
+	}
+
+	// POST /fieldirrigation/start, JSON body {"Note"} (2026-12-27): IrrigationPlanner asks Claude for the week's irrigation
+	// on a thread of its own; the page polls GET /fieldrecords/irrigation.json.
+	private void handleIrrigation(HttpExchange ex) throws IOException {
+		try {
+			if (!"POST".equals(ex.getRequestMethod()) || !ex.getRequestURI().getPath().equals("/fieldirrigation/start")) {
+				reply(ex, 405, status("Error", null, "POST to /fieldirrigation/start"));
+				return;
+			}
+			byte[] body = readBody(ex.getRequestBody(), 16 * 1024);
+			String note;
+			try {
+				note = new JSONObject(new String(body == null ? new byte[0] : body, StandardCharsets.UTF_8)).optString("Note");
+			} catch (Exception e) {
+				reply(ex, 400, status("Error", null, "not JSON, or too long"));
+				return;
+			}
+			reply(ex, 200, IrrigationPlanner.start(settings, note));
+		} catch (Throwable e) {  // e.g. the Anthropic SDK missing from the jar
+			logger.warn("Irrigation schedule failed: " + e);
 			reply(ex, 500, status("Error", null, String.valueOf(e)));
 		}
 	}

@@ -407,11 +407,32 @@ public class FieldSubjects {
 		List<JSONObject> here = new ArrayList<JSONObject>();
 		for (JSONObject r : subjects) if (area.optString("Name").equals(r.optString("Area"))) here.add(r);
 		String worst = "";
+		// Claude's schedule in force (2026-12-27, IrrigationSchedule.areas) takes the place of both irrigation rules:
+		// green while nothing waits, yellow on a scheduled day until every plant and bed had it, red after that day.
+		//   "Schedule": {"Status", "Waiting": n, "Due"?: day, "Next"?: day}
+		JSONObject scheduled = area.optJSONObject("Accepted Days");
+		if (scheduled != null) {
+			java.time.LocalDate today = java.time.LocalDate.now(), oldest = null, next = IrrigationSchedule.next(scheduled, today.plusDays(1));
+			int waiting = 0;
+			for (JSONObject r : here) {
+				java.time.LocalDate due = IrrigationSchedule.due(scheduled, r);
+				if (due == null) continue;
+				waiting++;
+				if (oldest == null || due.isBefore(oldest)) oldest = due;
+			}
+			String st = here.isEmpty() ? "" : oldest == null ? "green" : oldest.isBefore(today) ? "red" : "yellow";
+			JSONObject x = new JSONObject().put("Status", st).put("Waiting", waiting);
+			if (oldest != null) x.put("Due", oldest.toString());
+			if (next != null) x.put("Next", next.toString());
+			out.put("Schedule", x);
+			worst = st;
+		}
 		String[][] kinds = { { "Irrigated", "Irrigate Every Days" }, { "Fertilized", "Fertilize Every Days" } };
 		for (String[] k : kinds) {
 			int every = area.optInt(k[1], 0);
 			if (every <= 0) continue;
 			out.put(k[1], every);
+			if (scheduled != null && k[0].equals("Irrigated")) continue;
 			if (here.isEmpty()) continue;
 			long days = -1;
 			int never = 0;
@@ -431,7 +452,7 @@ public class FieldSubjects {
 			out.put("Irrigate At Temperature", hot);
 			double max = day == null ? Double.NaN : day.optDouble("Max", Double.NaN);
 			if (Double.isNaN(max)) out.put("No Forecast", true);
-			if (!here.isEmpty() && !Double.isNaN(max) && max >= hot) {
+			if (scheduled == null && !here.isEmpty() && !Double.isNaN(max) && max >= hot) {
 				int notToday = 0;
 				for (JSONObject r : here) if (daysSince(r, "Irrigated", rain) != 0) notToday++;
 				String st = notToday > 0 ? "red" : "green";
