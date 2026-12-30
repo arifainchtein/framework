@@ -121,7 +121,7 @@ public class FieldRecordPages {
 			+ "if(window.frCodeAt&&Date.now()-window.frCodeAt>720000){alert('That code was typed more than 12 minutes ago - Annabelle would refuse it. Type the code showing now.');all.forEach(function(x){x.value=''});if(box)box.focus();return null;}"
 			+ "return v;}"
 			+ "function frLabel(a){var n=a.Name||'';switch(a.Action){case 'createArea':return 'Make area '+n;case 'renameArea':return 'Rename area '+n+' to '+(a['New Name']||'');case 'deleteArea':return 'Delete area '+n;"
-			+ "case 'fileArrival':return n?'File '+n+' as new'+(a.Area?' in '+a.Area:''):'File a visit';case 'fileArrivals':return 'File '+(a.Arrivals||[]).length+' visits';"
+			+ "case 'fileArrival':return n?'File '+n+' as new'+(a.Area?' in '+a.Area:''):'File a visit';case 'createSubjects':return 'Add '+a.Names.join(', ')+' to '+a.Area;case 'fileArrivals':return 'File '+(a.Arrivals||[]).length+' visits';"
 			+ "case 'discardArrival':return 'Discard a visit';case 'addCare':case 'careArea':var t=document.getElementById('frCareT');return t?t.textContent:a.Kind;case 'setAnalysis':return 'Analysis settings';case 'setAreaCare':return 'Settings of '+n;case 'addRainfall':return 'Rain '+(a.mm||'')+' mm'+(a.Date?' on '+a.Date:'');case 'deleteRainfall':return 'Delete a rain entry';case 'acceptSchedule':return 'Accept the irrigation schedule';case 'cancelSchedule':return 'Stop using the irrigation schedule';case 'cancelScheduleDay':return 'Cancel irrigation of '+a.Area+', '+a.Day;case 'modifyScheduleDay':return 'Irrigate '+a.Area+' '+a.Litres+' L each on '+a['New Day'];"
 			+ "case 'moveSubject':return 'Move to '+(a.Area||'no area');case 'renameSubject':return 'Rename to '+(a.Name||'');case 'setSize':return 'Size '+(a.Size||'');case 'startChat':return 'Start a chat';default:return a.Action;}}"
 			+ "function frQ(){try{return JSON.parse(localStorage.getItem('frQueue')||'[]')}catch(e){return []}}"
@@ -228,6 +228,10 @@ public class FieldRecordPages {
 			+ "f.date.value=t.getFullYear()+'-'+frPad(t.getMonth()+1)+'-'+frPad(t.getDate());f.date.max=f.date.value;document.getElementById('frRainMsg').textContent='';d.showModal();f.mm.focus();return false;}"
 			+ "function frRainSend(f){var mm=parseFloat(String(f.mm.value).replace(',','.'));if(!(mm>0)){alert('How many mm of rain?');return false;}"
 			+ "return frAct({Action:'addRainfall',Date:f.date.value,mm:mm,Note:f.note.value},'frRainMsg');}"
+			// new beds, trees or plants on an area's page (2026-12-31, addDialog)
+			+ "function frAdd(){var d=document.getElementById('frAddD'),f=d.querySelector('form');f.names.value='';document.getElementById('frAddMsg').textContent='';d.showModal();f.names.focus();return false;}"
+			+ "function frAddSend(f){var n=f.names.value.split('\\n').map(function(x){return x.trim()}).filter(Boolean);if(!n.length){alert('Write at least one name.');return false;}"
+			+ "return frAct({Action:'createSubjects',Area:f.dataset.area,Type:f.type.value,Names:n,Size:f.size.value},'frAddMsg');}"
 			// a day of the accepted schedule was clicked (2026-12-31, dayDialog): cancel it, modify it, or put a cancelled one back
 			+ "function frDay(b){var d=document.getElementById('frDayD');if(!d)return false;var f=d.querySelector('form'),x=b.dataset,off=x.off==='1',t=f.dataset.today,code=document.getElementById('frCode5'),had=code.value;f.reset();code.value=had;f.dataset.area=x.area;f.dataset.day=x.day;f.dataset.what='';"
 			+ "document.getElementById('frDayT').textContent=x.area+' - '+x.when;document.getElementById('frDayS').textContent=(off?'Cancelled: ':'Scheduled: ')+x.litres+' L each'+(x.note?' - '+x.note:'');"
@@ -443,6 +447,17 @@ public class FieldRecordPages {
 				+ "<button>Create area</button></form><div id=\"frNewArea\" class=\"msg\"></div>";
 	}
 
+	// "+ Add beds, trees or plants" on an area's page (2026-12-31): the type, a name per line, and a size for all of them.
+	private static String addDialog(String area) {
+		return "<dialog id=\"frAddD\"><form onsubmit=\"return frAddSend(this)\" style=\"display:block\" data-area=\"" + esc(area) + "\"><h2>Add to " + esc(area) + "</h2><div class=\"fi\">"
+				+ "<label>Type</label><select name=\"type\"><option>Bed</option><option>Tree</option><option>Plant</option></select>"
+				+ "<label>Names, one per line</label><textarea name=\"names\" rows=\"5\" placeholder=\"" + esc(area) + " Bed 1&#10;" + esc(area) + " Bed 2\"></textarea>"
+				+ "<label>Size (optional)</label><input name=\"size\" maxlength=\"80\" placeholder=\"e.g. 2.4 x 1.2 m, the same for all of them\">"
+				+ "<label for=\"frCode5\">6-digit code</label><input id=\"frCode5\" inputmode=\"numeric\" maxlength=\"6\" autocomplete=\"one-time-code\"></div>"
+				+ "<div class=\"cb\"><button>Add</button><button type=\"button\" class=\"sec\" onclick=\"this.closest('dialog').close()\">Close</button></div>"
+				+ "<div id=\"frAddMsg\" class=\"msg\"></div></form></dialog>";
+	}
+
 	private static final String SORT_PILLS = "<div class=\"tbb\" id=\"frSortB\" style=\"align-items:center;margin:12px 0\"><span class=\"m\">Sort</span>"
 			+ "<a href=\"#\" data-s=\"name\" class=\"on\" onclick=\"return frSort('name')\">A&ndash;Z</a>"
 			+ "<a href=\"#\" data-s=\"latest\" onclick=\"return frSort('latest')\" title=\"newest soil sample, photo or own care first; care given to the whole area or in a care round does not count\">Latest activity</a></div>";
@@ -468,6 +483,7 @@ public class FieldRecordPages {
 		JSONArray all = IrrigationSchedule.areas(settings);
 		for (int i = 0; i < all.length(); i++) if (all.getJSONObject(i).optString("Name").equals(area)) areaJson = all.getJSONObject(i);
 		if (areaJson != null) sb.append(careStatus(FieldSubjects.areaCare(areaJson, here, FieldSubjects.dayTemperature(settings), FieldSubjects.rainDays(settings))));
+		sb.append("<div class=\"cb\"><button class=\"cbad rec\" onclick=\"return frAdd()\">+ Add beds, trees or plants</button></div>").append(addDialog(area));
 		if (n > 0) {
 			// whole-area care (2026-12-11): one action, an entry on every plant and bed here, all or nothing;
 			// at the top of the page (2026-12-14, Ari: at the bottom it was lost below the plant cards)
@@ -486,7 +502,7 @@ public class FieldRecordPages {
 		sb.append("</div>");
 		if (n > 1) sb.append(SORT_SCRIPT);
 		if (n > 0) sb.append(careDialog());
-		if (n == 0) sb.append("<p class=\"m\">No plants or beds here yet. File one from <a href=\"/fieldrecords/arrivals/\">Arrivals</a>, or Move one here from its page.</p>");
+		if (n == 0) sb.append("<p class=\"m\">No beds, trees or plants here yet. Add them with the button above, file one from <a href=\"/fieldrecords/arrivals/\">Arrivals</a>, or move one here from its page.</p>");
 		String a = jsString(area);
 		sb.append("<div class=\"card\"><h2>Change this area</h2>").append(CODE_BOX)
 				.append("<form onsubmit=\"return frAct({Action:'renameArea',Name:").append(a).append(",'New Name':this.n.value},'frArea')\"><input name=\"n\" value=\"").append(esc(area)).append("\" maxlength=\"40\"><button>Rename</button></form>")
@@ -516,7 +532,7 @@ public class FieldRecordPages {
 				+ "(<a href=\"#\" onclick=\"return frTickAll(true)\">tick all</a> &middot; <a href=\"#\" onclick=\"return frTickAll(false)\">untick all</a>)."
 				+ " A visit with a plant chosen in its \"An existing plant or bed...\" box goes into that plant. The others become new plants or beds"
 				+ " with the name in their own box, of the type and area chosen here. No duplicates: a name that already exists goes into that plant.</div>")
-				.append("<form onsubmit=\"return frFileAll(this)\"><select name=\"t\"><option>Plant</option><option>Bed</option></select>")
+				.append("<form onsubmit=\"return frFileAll(this)\"><select name=\"t\"><option>Plant</option><option>Tree</option><option>Bed</option></select>")
 				.append("<select class=\"frArea\" name=\"a\" onchange=\"this.form.na.style.display=this.value==='__new'?'':'none'\">").append(areaOpts)
 				.append("<option value=\"__new\">New area...</option></select>")
 				.append("<input name=\"na\" placeholder=\"New area name\" maxlength=\"40\" style=\"display:none\">")
@@ -568,7 +584,7 @@ public class FieldRecordPages {
 			// or a new one
 			sb.append("<form onsubmit=\"return frAct({Action:'fileArrival','Arrival Id':").append(jid).append(",Name:this.n.value,Type:this.t.value,Area:this.a.value},'").append(msg).append("')\">")
 					.append("<input name=\"n\" value=\"").append(esc(sug.optString("Name"))).append("\" placeholder=\"New plant or bed\" required>")
-					.append("<select name=\"t\"><option").append(FieldSubjects.TYPE_BED.equals(sug.optString("Type")) ? "" : " selected").append(">Plant</option><option")
+					.append("<select name=\"t\"><option").append(FieldSubjects.TYPE_BED.equals(sug.optString("Type")) ? "" : " selected").append(">Plant</option><option>Tree</option><option")
 					.append(FieldSubjects.TYPE_BED.equals(sug.optString("Type")) ? " selected" : "").append(">Bed</option></select>")
 					.append(areaSelect("a", sug.optString("Area"), areas)).append("<button>File as new</button></form>")
 					.append("<form onsubmit=\"return confirm('Discard this visit? It is kept in discarded/, not deleted.') && frAct({Action:'discardArrival','Arrival Id':").append(jid).append("},'").append(msg).append("')\"><button class=\"sec\">Discard</button></form>")

@@ -32,6 +32,8 @@ import org.json.JSONObject;
  *                                into a new one, in one area (made first if "Create Area"); all or nothing.
  *                                An entry {"Arrival Id", "Record Id"} goes into that existing plant or bed, and a Name
  *                                Annabelle already has goes into that one: never a duplicate (2026-12-14)
+ *   {"Action": "createSubjects", "Area", "Type": "Bed"|"Tree"|"Plant", "Names": [..], "Size"?}   new ones made on the
+ *                                area's page, without a visit; all or nothing (2026-12-31)
  *   {"Action": "discardArrival", "Arrival Id"}                 kept in discarded/, not deleted
  *   {"Action": "moveSubject",    "Record Id", "Area"}          "" = no area
  *   {"Action": "renameSubject",  "Record Id", "Name"}          only the name shown; the id, visits and care stay
@@ -61,7 +63,7 @@ public class FieldRecordActions {
 
 	public static final String[] ACTIONS = { "createArea", "renameArea", "deleteArea", "fileArrival", "discardArrival", "moveSubject", "deleteSubject", "setAnalysis", "addCredit", "setBalance",
 			"addInput", "addInputPhoto", "identifyInput", "saveInput", "deleteInput", "addCare", "deleteCare", "setSize", "fileArrivals", "renameSubject", "startChat", "careArea", "setAreaCare", "addPlantPhoto",
-			"addRainfall", "deleteRainfall", "acceptSchedule", "cancelSchedule", "cancelScheduleDay", "modifyScheduleDay" };
+			"addRainfall", "deleteRainfall", "acceptSchedule", "cancelSchedule", "cancelScheduleDay", "modifyScheduleDay", "createSubjects" };
 	// the photo an input action brought, in the inbox beside it (FieldPacketListener.handleInputPhoto)
 	public static final String PHOTO_PATTERN = "act-[0-9a-f-]{36}\\.jpg";
 	public static final String KEY_FILE = "anthropic.key";
@@ -152,6 +154,8 @@ public class FieldRecordActions {
 		case "modifyScheduleDay":
 			return IrrigationSchedule.changeDay(s, a.optLong("Created Ms"), a.optString("Area"), a.optString("Day"), action.equals("cancelScheduleDay"),
 					a.optString("New Day"), a.optDouble("Litres", Double.NaN), a.optString("Note", ""));
+		case "createSubjects":
+			return FieldSubjects.createSubjects(s, a.optString("Area"), a.optString("Type"), a.optJSONArray("Names"), a.optString("Size", ""));
 		case "fileArrival": {
 			String id = FieldSubjects.fileArrival(s, a.optString("Arrival Id"), a.optString("Record Id", ""), a.optString("Name"), a.optString("Type"), a.optString("Area", ""));
 			return "Filed into " + id;

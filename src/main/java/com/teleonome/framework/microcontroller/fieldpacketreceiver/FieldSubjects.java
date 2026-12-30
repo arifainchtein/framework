@@ -21,7 +21,7 @@ import org.json.JSONObject;
  *
  * On disk, under the Field Packets Directory (the only copy; the denome only points at it, see syncDenome):
  *   areas.json                         {"Areas": [{"Name", "Created"}]}
- *   plants/<record id>/record.json     a subject: {"Record Id", "Record Type": "Plant"|"Bed", "Plant" (its name),
+ *   plants/<record id>/record.json     a subject: {"Record Id", "Record Type": "Plant"|"Tree"|"Bed", "Plant" (its name),
  *                                      "Area" ("" = none), "Created", "Last Updated", "Visits": [...]} + its photos
  *   plants-deleted/<record id>/       a deleted plant or bed, kept as it was
  *   arrivals/<packet id>/arrival.json  a visit not filed yet: {"Visit": {...as in a record}, "Suggested": {"Name",
@@ -34,6 +34,7 @@ public class FieldSubjects {
 	public static final String ARRIVAL_FILE = "arrival.json";
 	public static final String TYPE_PLANT = "Plant";
 	public static final String TYPE_BED = "Bed";
+	public static final String TYPE_TREE = "Tree";   // 2026-12-31; the trees filed before it are "Plant"
 	public static final String AREA_NAME_PATTERN = "[A-Za-z0-9][A-Za-z0-9 _'-]{0,39}";
 	private static final String ID_PATTERN = "[A-Za-z0-9_.-]+";
 
@@ -50,7 +51,36 @@ public class FieldSubjects {
 	}
 
 	public static String normalType(String t) {
-		return TYPE_BED.equalsIgnoreCase(t == null ? "" : t.trim()) ? TYPE_BED : TYPE_PLANT;
+		t = t == null ? "" : t.trim();
+		return TYPE_BED.equalsIgnoreCase(t) ? TYPE_BED : TYPE_TREE.equalsIgnoreCase(t) ? TYPE_TREE : TYPE_PLANT;
+	}
+
+	// New beds, trees or plants made on their area's page, with no visit yet (2026-12-31, Ari: the greenhouse's 5 beds could
+	// only come in as arrivals from Paula). All or nothing; a name Annabelle already has is refused, not doubled.
+	public static String createSubjects(FieldPacketSettings s, String area, String type, JSONArray names, String size) throws IOException, FieldPacketException {
+		size = size == null ? "" : size.trim();
+		if (size.length() > 80) throw new FieldPacketException("the size is at most 80 characters");
+		synchronized (FieldPacketStore.RECORD_LOCK) {
+			if (!areaExists(s, area)) throw new FieldPacketException("no area " + area);
+			java.util.Map<String, String> known = new java.util.HashMap<String, String>();
+			for (JSONObject r : subjects(s)) known.put(r.optString("Plant").trim().toLowerCase(), r.optString("Plant") + (r.optString("Area").isEmpty() ? "" : " in " + r.optString("Area")));
+			List<String> todo = new ArrayList<String>();
+			for (int i = 0; names != null && i < names.length(); i++) {
+				String name = names.optString(i).trim().replaceAll("\\s+", " ");
+				if (name.isEmpty()) continue;
+				if (name.length() > 60) throw new FieldPacketException("a name is 1-60 characters: " + name);
+				if (known.containsKey(name.toLowerCase())) throw new FieldPacketException("there is already " + known.get(name.toLowerCase()) + " - nothing was added");
+				known.put(name.toLowerCase(), name + " (twice in the list)");
+				todo.add(name);
+			}
+			if (todo.isEmpty()) throw new FieldPacketException("no names");
+			if (todo.size() > 50) throw new FieldPacketException("at most 50 at a time");
+			for (String name : todo) {
+				String id = createSubject(s, name, type, area);
+				if (!size.isEmpty()) setSize(s, id, size);
+			}
+			return normalType(type) + (todo.size() == 1 ? "" : "s") + " added to " + area + ": " + String.join(", ", todo);
+		}
 	}
 
 	// ---------------------------------------------------------------- areas
