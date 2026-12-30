@@ -29,7 +29,12 @@ import org.json.JSONObject;
  *   {"Schedule"?: {"Created", "Created Ms", "Model", "Cost USD", "Note", "Context", "Dates": [7 days], "Analysis", "Summary",
  *    "Areas": [{"Area", "Why", "Check", "Days": {"yyyy-MM-dd": {"Litres", "Why"}}}], "Cautions": [..]},
  *    "Accepted"?: the schedule in force, as it was when accepted, + "Accepted At" (a newer "Schedule" does not replace it),
- *    "Error"? (the last request failed; the schedule before it is kept), "Runs": {"Date", "Count"}}
+ *    "Error"? (the last request failed; the schedule before it is kept), "Runs": {"Date", "Count"},
+ *    "Changes"?: [{"At", "Created Ms", "Area", "Day", "Change": "Cancelled"|"Modified", "Litres", "New Day"?, "New Litres"?, "Note"}]}
+ * One area's day of the schedule in force can be cancelled or modified (2026-12-31, Ari: the weather changed, Tuesday's
+ * watering was not needed, and the areas stayed red): changeDay edits that area's "Days" in "Accepted", so everything that
+ * follows them (tasks, colours, denome, devices.digitalstables.com) follows the change. The area then also has
+ * "Cancelled"?: {"yyyy-MM-dd": {"Litres", "Why", "Note", "At"}} and "Settled Before"? (see acceptedDays).
  * FieldPackets/forecast-days.json: the forecast day by day (noteForecast), and the days gone by, so Claude knows how
  * warm the past week was: {"Downloaded", "Days": {"yyyy-MM-dd": {"Noted", "Min", "Max", "Rain mm", "Rain Chance",
  * "Wind Max", "Humidity Min", "First Hour", "Last Hour"}}}
@@ -46,6 +51,7 @@ public class IrrigationSchedule {
 	private static final int PAST_DAYS = 14;
 	private static final int KEEP_DAYS = 30;
 	private static final int MAX_VISITS = 4;
+	private static final int MAX_CHANGES = 100;
 	private static final Object LOCK = new Object();
 	private static boolean busy = false;   // a request is on its way (in memory: a restart must not leave it pending)
 
@@ -123,6 +129,70 @@ public class IrrigationSchedule {
 		}
 	}
 
+	// One area's day of the schedule in force (2026-12-31). cancel: that day needs no irrigation. Otherwise it is given
+	// newLitres on newDay (the same day or another); a cancelled day can be put back this way. createdMs: the schedule the
+	// farmer was looking at.
+	public static String changeDay(FieldPacketSettings s, long createdMs, String area, String day, boolean cancel, String newDay, double newLitres, String note) throws IOException, FieldPacketException {
+		note = note == null ? "" : note.trim();
+		if (note.length() > MAX_NOTE_CHARS) throw new FieldPacketException("that note is too long - " + MAX_NOTE_CHARS + " characters at most");
+		String today = LocalDate.now().toString();
+		List<JSONObject> subjects = FieldSubjects.subjects(s);   // before LOCK: FieldRecordsSync takes the records' lock first, then this one
+		synchronized (LOCK) {
+			JSONObject j = read(s), accepted = j.optJSONObject("Accepted"), a = null;
+			if (accepted == null || over(accepted)) throw new FieldPacketException("no irrigation schedule is in force");
+			if (accepted.optLong("Created Ms") != createdMs) throw new FieldPacketException("another schedule was accepted since - look at that one first");
+			JSONArray areas = accepted.getJSONArray("Areas");
+			for (int i = 0; i < areas.length(); i++) if (areas.getJSONObject(i).optString("Area").equals(area)) a = areas.getJSONObject(i);
+			if (a == null) throw new FieldPacketException("the schedule has no area " + area);
+			JSONObject days = a.getJSONObject("Days"), cancelled = a.optJSONObject("Cancelled");
+			if (cancelled == null) cancelled = new JSONObject();
+			boolean back = !days.has(day);
+			JSONObject was = back ? cancelled.optJSONObject(day) : days.getJSONObject(day);
+			if (was == null || (back && cancel)) throw new FieldPacketException("no irrigation of " + area + " is scheduled for " + day);
+			if (!back && day.compareTo(today) <= 0 && !day.equals(String.valueOf(waitingFor(acceptedDays(accepted, area), subjects, area)))) {
+				throw new FieldPacketException("nothing in " + area + " waits for the irrigation of " + day + " any more");
+			}
+			JSONObject change = new JSONObject().put("At", FieldSubjects.now()).put("Created Ms", createdMs).put("Area", area).put("Day", day)
+					.put("Change", cancel ? "Cancelled" : "Modified").put("Litres", was.optDouble("Litres")).put("Note", note);
+			String result;
+			if (cancel) {
+				days.remove(day);
+				cancelled.put(day, new JSONObject(was.toString()).put("Note", note).put("At", change.getString("At")));
+				result = area + ": irrigation of " + day + " cancelled";
+			} else {
+				if (!(newLitres > 0) || newLitres > MAX_LITRES) throw new FieldPacketException("the litres must be more than 0 and at most " + (long) MAX_LITRES);
+				boolean known = false;
+				for (Object d : accepted.getJSONArray("Dates")) if (d.equals(newDay)) known = true;
+				boolean moved = !newDay.equals(day);
+				if (!known || ((moved || back) && newDay.compareTo(today) < 0)) throw new FieldPacketException("choose a day from today to " + lastDate(accepted));
+				if (moved && days.has(newDay)) throw new FieldPacketException(area + " is already to be irrigated on " + newDay + " - modify that day instead");
+				days.remove(day);
+				cancelled.remove(day);
+				cancelled.remove(newDay);
+				days.put(newDay, new JSONObject().put("Litres", newLitres).put("Why", note.isEmpty() ? was.optString("Why") : note));
+				change.put("New Day", newDay).put("New Litres", newLitres);
+				result = area + ": irrigate " + newLitres + " L each on " + newDay + (moved ? " instead of " + day : "");
+			}
+			if (cancelled.length() > 0) a.put("Cancelled", cancelled);
+			else a.remove("Cancelled");
+			if (!days.has(day) && day.compareTo(today) <= 0 && day.compareTo(a.optString("Settled Before")) > 0) a.put("Settled Before", day);
+			JSONArray old = j.optJSONArray("Changes"), changes = new JSONArray();
+			for (int i = old == null ? 0 : Math.max(0, old.length() - MAX_CHANGES + 1); old != null && i < old.length(); i++) changes.put(old.get(i));
+			j.put("Changes", changes.put(change));
+			FieldPacketStore.writeJson(new File(s.root, FILE), j);
+			return result;
+		}
+	}
+
+	// The scheduled day an area's plants and beds still wait for (due), or null.
+	static LocalDate waitingFor(JSONObject days, List<JSONObject> subjects, String area) {
+		for (JSONObject r : subjects) {
+			LocalDate d = days != null && area.equals(r.optString("Area")) ? due(days, r) : null;
+			if (d != null) return d;   // the same one for every plant: the latest scheduled day up to today
+		}
+		return null;
+	}
+
 	// the accepted schedule while its days last, or null
 	public static JSONObject accepted(FieldPacketSettings s) {
 		return accepted(s.root);
@@ -146,10 +216,18 @@ public class IrrigationSchedule {
 	}
 
 	// The days of the schedule in force for an area, {"yyyy-MM-dd": {"Litres", "Why"}} (empty: none to irrigate), or null
-	// when none is in force or it says nothing of the area - then the area's own settings hold.
+	// when none is in force or it says nothing of the area - then the area's own settings hold. Without the days before
+	// "Settled Before", a due day that was cancelled or moved: a plant that missed Monday was waiting for Tuesday's, and
+	// must not turn late for Monday when Tuesday is cancelled.
 	public static JSONObject acceptedDays(JSONObject accepted, String area) {
 		JSONArray areas = accepted == null ? null : accepted.optJSONArray("Areas");
-		for (int i = 0; areas != null && i < areas.length(); i++) if (area.equals(areas.getJSONObject(i).optString("Area"))) return areas.getJSONObject(i).optJSONObject("Days");
+		for (int i = 0; areas != null && i < areas.length(); i++) if (area.equals(areas.getJSONObject(i).optString("Area"))) {
+			JSONObject days = areas.getJSONObject(i).optJSONObject("Days"), left = new JSONObject();
+			String settled = areas.getJSONObject(i).optString("Settled Before");
+			if (days == null || settled.isEmpty()) return days;
+			for (String d : days.keySet()) if (d.compareTo(settled) >= 0) left.put(d, days.get(d));
+			return left;
+		}
 		return null;
 	}
 
@@ -258,6 +336,17 @@ public class IrrigationSchedule {
 		if (!note.isEmpty()) sb.append("\nThe farmer says now: ").append(note).append("\n");
 
 		sb.append(rainAndWeather(s));
+
+		JSONArray changes = read(s).optJSONArray("Changes");
+		StringBuilder changed = new StringBuilder();
+		for (int i = 0; changes != null && i < changes.length(); i++) {
+			JSONObject c = changes.getJSONObject(i);
+			if (c.optString("At").compareTo(today.minusDays(PAST_DAYS).toString()) < 0) continue;
+			changed.append("- ").append(c.optString("At"), 0, 10).append(", ").append(c.optString("Area")).append(": the ").append(c.opt("Litres")).append(" L each of ").append(c.optString("Day"))
+					.append(c.has("New Day") ? " changed to " + c.opt("New Litres") + " L each on " + c.optString("New Day") : " cancelled")
+					.append(c.optString("Note").isEmpty() ? "" : "; his note: " + c.optString("Note").replaceAll("\\s+", " ")).append("\n");
+		}
+		if (changed.length() > 0) sb.append("\nChanges he made to the schedules you gave him, last ").append(PAST_DAYS).append(" days:\n").append(changed);
 
 		JSONArray areas = FieldSubjects.areas(s);
 		List<JSONObject> subjects = FieldSubjects.subjects(s);

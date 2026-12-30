@@ -23,6 +23,9 @@ import org.json.JSONObject;
  *   {"Action": "deleteRainfall", "Rain Id"}
  *   {"Action": "acceptSchedule", "Created Ms"}                 Claude's irrigation schedule made then is put in force
  *                                (2026-12-27, IrrigationSchedule); {"Action": "cancelSchedule"} ends it
+ *   {"Action": "cancelScheduleDay", "Created Ms", "Area", "Day", "Note"}   one area needs no irrigation that day after all
+ *   {"Action": "modifyScheduleDay", "Created Ms", "Area", "Day", "New Day", "Litres", "Note"}   other litres and / or
+ *                                another day, or a cancelled day put back (2026-12-31, IrrigationSchedule.changeDay)
  *   {"Action": "fileArrival",    "Arrival Id", "Record Id"}    into an existing plant or bed, or
  *   {"Action": "fileArrival",    "Arrival Id", "Name", "Type": "Plant"|"Bed", "Area"}   into a new one
  *   {"Action": "fileArrivals",   "Arrivals": [{"Arrival Id", "Name"}], "Type", "Area", "Create Area"?}   several, each
@@ -58,7 +61,7 @@ public class FieldRecordActions {
 
 	public static final String[] ACTIONS = { "createArea", "renameArea", "deleteArea", "fileArrival", "discardArrival", "moveSubject", "deleteSubject", "setAnalysis", "addCredit", "setBalance",
 			"addInput", "addInputPhoto", "identifyInput", "saveInput", "deleteInput", "addCare", "deleteCare", "setSize", "fileArrivals", "renameSubject", "startChat", "careArea", "setAreaCare", "addPlantPhoto",
-			"addRainfall", "deleteRainfall", "acceptSchedule", "cancelSchedule" };
+			"addRainfall", "deleteRainfall", "acceptSchedule", "cancelSchedule", "cancelScheduleDay", "modifyScheduleDay" };
 	// the photo an input action brought, in the inbox beside it (FieldPacketListener.handleInputPhoto)
 	public static final String PHOTO_PATTERN = "act-[0-9a-f-]{36}\\.jpg";
 	public static final String KEY_FILE = "anthropic.key";
@@ -145,6 +148,10 @@ public class FieldRecordActions {
 			return IrrigationSchedule.accept(s, a.optLong("Created Ms"));
 		case "cancelSchedule":
 			return IrrigationSchedule.cancel(s);
+		case "cancelScheduleDay":
+		case "modifyScheduleDay":
+			return IrrigationSchedule.changeDay(s, a.optLong("Created Ms"), a.optString("Area"), a.optString("Day"), action.equals("cancelScheduleDay"),
+					a.optString("New Day"), a.optDouble("Litres", Double.NaN), a.optString("Note", ""));
 		case "fileArrival": {
 			String id = FieldSubjects.fileArrival(s, a.optString("Arrival Id"), a.optString("Record Id", ""), a.optString("Name"), a.optString("Type"), a.optString("Area", ""));
 			return "Filed into " + id;

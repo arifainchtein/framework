@@ -103,6 +103,8 @@ public class FieldRecordPages {
 			+ ".tdt .w{font-size:14px;flex:1}.tdt .tdb{flex:0 0 auto;margin-left:auto}.tdt .w a{margin-right:2px}.tdd{font-size:13px;color:var(--muted);margin-top:6px}.tdt .ch .t{display:inline!important}"
 			// the weekly irrigation schedule (2026-12-27)
 			+ ".isc{font-size:13px}.isc th,.isc td{text-align:center;vertical-align:top}.isc .on{background:#1971c2;color:#fff;font-weight:600}.isc .now{outline:2px solid var(--link);outline-offset:-2px}.isc small{font-weight:400}"
+			+ ".isc button{font:inherit;color:inherit;background:none;border:0;padding:0;width:100%;cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}.isc .off{color:var(--muted)}.isc .off s{display:block}"
+			+ ".isc td:has(button):hover{filter:brightness(1.15)}.cbad.stop{background:#c92a2a}"
 			+ "</style>";
 
 	// Every form here: fields + a code -> POST /fieldaction. Since 2026-12-04 nothing waits for the Async Cycle: the action
@@ -112,13 +114,15 @@ public class FieldRecordPages {
 	// The code box is always empty when a page opens (2026-12-04, Ari: a remembered code was easy to miss, and was
 	// refused); a code typed on the page is used for every action there, for 12 minutes (the ESP32 takes them up to 15).
 	private static final String SCRIPT = "<script>"
-			+ "function frCode(){var c=document.getElementById('frCode'),d=document.getElementById('frCode2'),e=document.getElementById('frCode3'),g=document.getElementById('frCode4');var box=(g&&g.value.trim())?g:(e&&e.value.trim())?e:(d&&d.value.trim())?d:c;var v=box?box.value.trim():'';"
+			+ "function frCode(){var all=['frCode5','frCode4','frCode3','frCode2','frCode'].map(function(i){return document.getElementById(i)}).filter(Boolean),typed=all.filter(function(x){return x.value.trim()}),"
+			// the open popup's own box first (2026-12-31)
+			+ "open=all.filter(function(x){return x.closest('dialog[open]')})[0];var box=open&&open.value.trim()?open:typed[0]||open||document.getElementById('frCode');var v=box?box.value.trim():'';"
 			+ "if(!/^\\d{6}$/.test(v)){alert('Type the 6-digit code first - the code box is empty.');var hid=box&&box.closest('[hidden]');if(hid)hid.hidden=false;if(box){box.focus();box.scrollIntoView({block:'center'})}return null;}"
-			+ "if(window.frCodeAt&&Date.now()-window.frCodeAt>720000){alert('That code was typed more than 12 minutes ago - Annabelle would refuse it. Type the code showing now.');[c,d,e,g].forEach(function(x){if(x)x.value=''});if(box)box.focus();return null;}"
+			+ "if(window.frCodeAt&&Date.now()-window.frCodeAt>720000){alert('That code was typed more than 12 minutes ago - Annabelle would refuse it. Type the code showing now.');all.forEach(function(x){x.value=''});if(box)box.focus();return null;}"
 			+ "return v;}"
 			+ "function frLabel(a){var n=a.Name||'';switch(a.Action){case 'createArea':return 'Make area '+n;case 'renameArea':return 'Rename area '+n+' to '+(a['New Name']||'');case 'deleteArea':return 'Delete area '+n;"
 			+ "case 'fileArrival':return n?'File '+n+' as new'+(a.Area?' in '+a.Area:''):'File a visit';case 'fileArrivals':return 'File '+(a.Arrivals||[]).length+' visits';"
-			+ "case 'discardArrival':return 'Discard a visit';case 'addCare':case 'careArea':var t=document.getElementById('frCareT');return t?t.textContent:a.Kind;case 'setAnalysis':return 'Analysis settings';case 'setAreaCare':return 'Settings of '+n;case 'addRainfall':return 'Rain '+(a.mm||'')+' mm'+(a.Date?' on '+a.Date:'');case 'deleteRainfall':return 'Delete a rain entry';case 'acceptSchedule':return 'Accept the irrigation schedule';case 'cancelSchedule':return 'Stop using the irrigation schedule';"
+			+ "case 'discardArrival':return 'Discard a visit';case 'addCare':case 'careArea':var t=document.getElementById('frCareT');return t?t.textContent:a.Kind;case 'setAnalysis':return 'Analysis settings';case 'setAreaCare':return 'Settings of '+n;case 'addRainfall':return 'Rain '+(a.mm||'')+' mm'+(a.Date?' on '+a.Date:'');case 'deleteRainfall':return 'Delete a rain entry';case 'acceptSchedule':return 'Accept the irrigation schedule';case 'cancelSchedule':return 'Stop using the irrigation schedule';case 'cancelScheduleDay':return 'Cancel irrigation of '+a.Area+', '+a.Day;case 'modifyScheduleDay':return 'Irrigate '+a.Area+' '+a.Litres+' L each on '+a['New Day'];"
 			+ "case 'moveSubject':return 'Move to '+(a.Area||'no area');case 'renameSubject':return 'Rename to '+(a.Name||'');case 'setSize':return 'Size '+(a.Size||'');case 'startChat':return 'Start a chat';default:return a.Action;}}"
 			+ "function frQ(){try{return JSON.parse(localStorage.getItem('frQueue')||'[]')}catch(e){return []}}"
 			+ "function frQSave(q){try{localStorage.setItem('frQueue',JSON.stringify(q))}catch(e){}}"
@@ -186,7 +190,7 @@ public class FieldRecordPages {
 			+ "frQAdd(j['Action Id'],inputId?'Another photo of an input':'A new input from its photo','input');if(m)m.textContent='Queued - Annabelle checks the code, then Claude reads the label. You can carry on.';})"
 			+ ".catch(function(){if(m)m.textContent='Could not reach the receiver.'});},'image/jpeg',0.85);};"
 			+ "img.onerror=function(){if(m)m.textContent='That photo cannot be read here - try a JPEG.';};img.src=URL.createObjectURL(f);return false;}"
-			+ "document.addEventListener('DOMContentLoaded',function(){['frCode','frCode2','frCode3','frCode4'].forEach(function(i){var c=document.getElementById(i);if(c){c.value='';c.addEventListener('input',function(){window.frCodeAt=Date.now()})}});frQDraw();frQPoll();});"
+			+ "document.addEventListener('DOMContentLoaded',function(){['frCode','frCode2','frCode3','frCode4','frCode5'].forEach(function(i){var c=document.getElementById(i);if(c){c.value='';c.addEventListener('input',function(){window.frCodeAt=Date.now()})}});frQDraw();frQPoll();});"
 			// the Irrigate / Fertilize popup (careDialog)
 			+ "function frPad(n){return(n<10?'0':'')+n}"
 			+ "function frCare(kind,id,name,litres){var d=document.getElementById('frCareD');if(!d)return;var f=d.querySelector('form');f.dataset.kind=kind;f.dataset.id=id;f.dataset.area='';f.dataset.ids='';"
@@ -224,6 +228,13 @@ public class FieldRecordPages {
 			+ "f.date.value=t.getFullYear()+'-'+frPad(t.getMonth()+1)+'-'+frPad(t.getDate());f.date.max=f.date.value;document.getElementById('frRainMsg').textContent='';d.showModal();f.mm.focus();return false;}"
 			+ "function frRainSend(f){var mm=parseFloat(String(f.mm.value).replace(',','.'));if(!(mm>0)){alert('How many mm of rain?');return false;}"
 			+ "return frAct({Action:'addRainfall',Date:f.date.value,mm:mm,Note:f.note.value},'frRainMsg');}"
+			// a day of the accepted schedule was clicked (2026-12-31, dayDialog): cancel it, modify it, or put a cancelled one back
+			+ "function frDay(b){var d=document.getElementById('frDayD');if(!d)return false;var f=d.querySelector('form'),x=b.dataset,off=x.off==='1',t=f.dataset.today,code=document.getElementById('frCode5'),had=code.value;f.reset();code.value=had;f.dataset.area=x.area;f.dataset.day=x.day;f.dataset.what='';"
+			+ "document.getElementById('frDayT').textContent=x.area+' - '+x.when;document.getElementById('frDayS').textContent=(off?'Cancelled: ':'Scheduled: ')+x.litres+' L each'+(x.note?' - '+x.note:'');"
+			+ "[].forEach.call(f.day.options,function(o){o.hidden=o.disabled=o.value<t&&(off||o.value!==x.day)});f.day.value=off&&x.day<t?t:x.day;f.litres.value=x.litres;"
+			+ "document.getElementById('frDayC').style.display=off?'none':'';document.getElementById('frDayB').textContent=off?'Put it back':'Save changes';document.getElementById('frDayMsg').textContent='';d.showModal();return false;}"
+			+ "function frDaySend(f){var stop=f.dataset.what==='cancel';f.dataset.what='';var a={Action:stop?'cancelScheduleDay':'modifyScheduleDay','Created Ms':+f.dataset.ms,Area:f.dataset.area,Day:f.dataset.day,Note:f.note.value};"
+			+ "if(!stop){a['New Day']=f.day.value;a.Litres=parseFloat(String(f.litres.value).replace(',','.'));if(!(a.Litres>0)){alert('How many litres for each plant?');return false;}}return frAct(a,'frDayMsg');}"
 			// "Generate Irrigation Schedule" on the Today page (2026-12-27): ask, then wait until it is made and show it
 			+ "function frPlan(f){var b=f.querySelector('button'),m=document.getElementById('frPlanMsg');b.disabled=true;m.textContent='Asking Claude...';"
 			+ "fetch('/fieldirrigation/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({Note:f.note.value})})"
@@ -1442,8 +1453,14 @@ public class FieldRecordPages {
 			String old = IrrigationSchedule.outdated(p, FieldSubjects.rainfall(settings), subjects);
 			sb.append("<div>").append(esc(p.optString("Summary"))).append("</div>");
 			if (!old.isEmpty()) sb.append("<div class=\"msg\">This schedule may be out of date: ").append(old).append(". Generate it again.</div>");
-			sb.append(scheduleTable(p, today)).append("<div class=\"m\">").append(scheduleState(p, plan.optJSONObject("Accepted"), today)).append("</div>")
-					.append("<div class=\"cb\"><button class=\"cbad rec\" onclick=\"document.getElementById('frPlanD').showModal();return false\">See the analysis and recommendation</button></div>");
+			JSONObject accepted = plan.optJSONObject("Accepted");
+			boolean inForce = accepted != null && !IrrigationSchedule.over(accepted), same = inForce && sameSchedule(p, accepted);
+			if (!same) sb.append(scheduleTable(p, today));
+			sb.append("<div class=\"m\">").append(scheduleState(p, accepted, today)).append("</div>");
+			// the one in force, with his changes; its days can be clicked (2026-12-31)
+			if (inForce) sb.append(same ? "" : "<div style=\"margin-top:8px\"><b>In force now</b></div>").append(scheduleTable(accepted, today, subjects))
+					.append("<div class=\"m\">Click a blue day to cancel or modify it.</div>").append(dayDialog(accepted, today));
+			sb.append("<div class=\"cb\"><button class=\"cbad rec\" onclick=\"document.getElementById('frPlanD').showModal();return false\">See the analysis and recommendation</button></div>");
 		} else sb.append("<div class=\"m\">Claude looks at the soil readings, the rain, the waterings and the forecast, and says which days to irrigate each area and how much.</div>");
 		if (!pending && !plan.optString("Error").isEmpty()) sb.append("<div class=\"msg\">The last request failed: ").append(esc(plan.optString("Error"))).append("</div>");
 		sb.append("<form onsubmit=\"return frPlan(this)\"><textarea name=\"note\" rows=\"2\" maxlength=\"").append(IrrigationSchedule.MAX_NOTE_CHARS)
@@ -1490,6 +1507,12 @@ public class FieldRecordPages {
 
 	// a row per area, a column per day, the litres for each plant
 	private static String scheduleTable(JSONObject p, java.time.LocalDate today) {
+		return scheduleTable(p, today, null);
+	}
+
+	// subjects: for the schedule in force (2026-12-31) - a coming day, or the one its plants still wait for, opens
+	// dayDialog, and so does a cancelled one; a day that was irrigated does not. null: nothing to click
+	private static String scheduleTable(JSONObject p, java.time.LocalDate today, List<JSONObject> subjects) {
 		JSONArray dates = p.getJSONArray("Dates"), areas = p.getJSONArray("Areas");
 		StringBuilder sb = new StringBuilder("<table class=\"isc\"><tr><th>Litres each</th>");
 		for (int i = 0; i < dates.length(); i++) {
@@ -1501,13 +1524,43 @@ public class FieldRecordPages {
 		for (int i = 0; i < areas.length(); i++) {
 			JSONObject a = areas.getJSONObject(i);
 			sb.append("<tr><td>").append(esc(a.optString("Area"))).append("</td>");
+			JSONObject cancelled = subjects == null ? null : a.optJSONObject("Cancelled");
+			java.time.LocalDate waiting = subjects == null ? null : IrrigationSchedule.waitingFor(IrrigationSchedule.acceptedDays(p, a.optString("Area")), subjects, a.optString("Area"));
 			for (int j = 0; j < dates.length(); j++) {
-				JSONObject d = a.getJSONObject("Days").optJSONObject(dates.getString(j));
-				sb.append(d == null ? "<td>&ndash;</td>" : "<td class=\"on\">" + litres(d.optDouble("Litres")) + " L</td>");
+				java.time.LocalDate date = java.time.LocalDate.parse(dates.getString(j));
+				JSONObject d = a.getJSONObject("Days").optJSONObject(dates.getString(j)), off = d != null || cancelled == null ? null : cancelled.optJSONObject(dates.getString(j));
+				if (d == null && off == null) {
+					sb.append("<td>&ndash;</td>");
+					continue;
+				}
+				JSONObject x = d != null ? d : off;
+				String text = litres(x.optDouble("Litres")) + " L", note = d != null ? d.optString("Why") : off.optString("Note");
+				if (off != null) text = "<s>" + text + "</s><small>cancelled</small>";
+				boolean click = subjects != null && (off != null || date.isAfter(today) || date.equals(waiting));
+				sb.append("<td class=\"").append(d != null ? "on" : "off").append("\"").append(note.isEmpty() ? "" : " title=\"" + esc(note) + "\"").append(">");
+				if (click) sb.append("<button type=\"button\" onclick=\"return frDay(this)\" data-area=\"").append(esc(a.optString("Area"))).append("\" data-day=\"").append(date).append("\" data-when=\"")
+						.append(dayName(date, today)).append("\" data-litres=\"").append(litres(x.optDouble("Litres"))).append("\" data-note=\"").append(esc(note)).append("\" data-off=\"").append(off != null ? "1" : "").append("\">");
+				sb.append(text).append(click ? "</button>" : "").append("</td>");
 			}
 			sb.append("</tr>");
 		}
 		return sb.append("</table>").toString();
+	}
+
+	// The popup of one area's day in the schedule in force (2026-12-31, Ari: no way to say Tuesday's watering is not needed
+	// after the weather changed): cancel it, or modify its day and litres, with a note. frDay fills it in.
+	private static String dayDialog(JSONObject accepted, java.time.LocalDate today) {
+		StringBuilder options = new StringBuilder();
+		JSONArray dates = accepted.getJSONArray("Dates");
+		for (int i = 0; i < dates.length(); i++) options.append("<option value=\"").append(esc(dates.getString(i))).append("\">").append(dayName(java.time.LocalDate.parse(dates.getString(i)), today)).append("</option>");
+		return "<dialog id=\"frDayD\"><form onsubmit=\"return frDaySend(this)\" style=\"display:block\" data-today=\"" + today + "\" data-ms=\"" + accepted.optLong("Created Ms") + "\"><h2 id=\"frDayT\"></h2><div id=\"frDayS\" class=\"m\"></div><div class=\"fi\">"
+				+ "<label>Day</label><select name=\"day\">" + options + "</select>"
+				+ "<label>Litres each</label><input name=\"litres\" type=\"number\" step=\"0.1\" min=\"0.1\" max=\"" + (long) IrrigationSchedule.MAX_LITRES + "\" inputmode=\"decimal\">"
+				+ "<label>Note</label><textarea name=\"note\" rows=\"2\" maxlength=\"" + IrrigationSchedule.MAX_NOTE_CHARS + "\" placeholder=\"e.g. the weather changed, not necessary\"></textarea>"
+				+ "<label for=\"frCode5\">6-digit code</label><input id=\"frCode5\" inputmode=\"numeric\" maxlength=\"6\" autocomplete=\"one-time-code\"></div>"
+				+ "<div class=\"cb\"><button type=\"button\" id=\"frDayC\" class=\"cbad stop\" onclick=\"this.form.dataset.what='cancel';this.form.requestSubmit()\">Cancel irrigation</button>"
+				+ "<button id=\"frDayB\" class=\"cbad irr\">Save changes</button><button type=\"button\" class=\"sec\" onclick=\"this.closest('dialog').close()\">Close</button></div>"
+				+ "<div id=\"frDayMsg\" class=\"msg\"></div></form></dialog>";
 	}
 
 	private static boolean sameSchedule(JSONObject p, JSONObject accepted) {
