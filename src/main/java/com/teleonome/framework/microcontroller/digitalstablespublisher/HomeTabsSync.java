@@ -30,6 +30,8 @@ import com.teleonome.framework.utils.Utils;
  * They are sent the way deviceviews-tabs.js draws them, the same as the farm page's tabs were kept:
  * [{"id", "name", "position", "items": [{"type": "word"|"level"|"forecast", ..., "alerts": [{op, value, color}]}]}]
  * (this is dsReadPillTabs / dsItemFromDene of HomePagePillsTeleonomeHost.js, in Java).
+ * A tab shown in a Field Records area (2026-12-31, "Area Name" on its page) has its "area" on each item: devicesheart
+ * stores the items as they come, so its table needs no new column; the farm page's server lifts it back to the tab.
  * <p>
  * All of them in one message on devices/&lt;login&gt;/hometabs, when they differ from what devicesheart last
  * acknowledged (a hash), and after every reconnect (also when a sent set was not acknowledged within 5 minutes;
@@ -131,6 +133,8 @@ public class HomeTabsSync {
 					if (item != null) items.put(item);
 				}
 			}
+			Object area = word(page, "Area Name");
+			if (area != null && !area.toString().isEmpty()) for (int i2 = 0; i2 < items.length(); i2++) items.getJSONObject(i2).put("area", area.toString());
 			Object title = word(page, "Page Title");
 			JSONObject tab = new JSONObject();
 			tab.put("id", page.optString("Name"));

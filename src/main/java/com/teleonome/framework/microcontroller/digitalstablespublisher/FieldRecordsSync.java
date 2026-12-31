@@ -46,7 +46,8 @@ import com.teleonome.framework.utils.Utils;
  *     "areaCare"?}]}: what exists now. areaCare (2026-12-18), on each plant or bed of an area that has care settings:
  *     {"irrigateEveryDays"?, "fertilizeEveryDays"?, "irrigateAtTemperature"?, "dayTemperature"?: {"date", "max"},
  *     "rainCounts"?, "rainAtLeastMm"?, "rain"?: {"yyyy-MM-dd": mm} the site's rain of the last 62 days (2026-12-20),
- *     "schedule"?: {"last": "yyyy-MM-dd", "days": {"yyyy-MM-dd": litres each}} the accepted irrigation schedule while it
+ *     "schedule"?: {"last": "yyyy-MM-dd", "days": {"yyyy-MM-dd": litres each},
+ *     "cancelled"?: {"yyyy-MM-dd": {"litres", "note"}} (2026-12-31)} the accepted irrigation schedule while it
  *     is in force (2026-12-27, IrrigationSchedule), in place of the two irrigation rules} - so
  *     the farm page colours the area's pill as Annabelle does, with no new column in devicesheart's tables. devicesheart drops the visits and photos it has
  *     for this Teleonome that are not listed, so what is deleted or moved here goes there too.</li>
@@ -264,7 +265,11 @@ public class FieldRecordsSync {
 		if (days != null) {
 			JSONObject litres = new JSONObject();
 			for (String d : days.keySet()) litres.put(d, days.getJSONObject(d).optDouble("Litres"));
-			c.put("schedule", new JSONObject().put("last", IrrigationSchedule.lastDate(accepted)).put("days", litres));
+			JSONObject schedule = new JSONObject().put("last", IrrigationSchedule.lastDate(accepted)).put("days", litres);
+			JSONObject off = IrrigationSchedule.cancelledDays(accepted, area.optString("Name")), cancelled = new JSONObject();
+			for (String d : off.keySet()) cancelled.put(d, new JSONObject().put("litres", off.getJSONObject(d).optDouble("Litres")).put("note", off.getJSONObject(d).optString("Note")));
+			if (cancelled.length() > 0) schedule.put("cancelled", cancelled);
+			c.put("schedule", schedule);
 		}
 		if (rain != null && rain.length() > 0) c.put("rain", rain);
 		if (FieldSubjects.rainCounts(area)) c.put("rainCounts", true).put("rainAtLeastMm", FieldSubjects.rainAtLeast(area));

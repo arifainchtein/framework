@@ -231,6 +231,14 @@ public class IrrigationSchedule {
 		return null;
 	}
 
+	// The days cancelled for an area, {"yyyy-MM-dd": {"Litres", "Why", "Note", "At"}}; empty when there are none.
+	public static JSONObject cancelledDays(JSONObject accepted, String area) {
+		JSONArray areas = accepted == null ? null : accepted.optJSONArray("Areas");
+		JSONObject c = null;
+		for (int i = 0; areas != null && i < areas.length(); i++) if (area.equals(areas.getJSONObject(i).optString("Area"))) c = areas.getJSONObject(i).optJSONObject("Cancelled");
+		return c == null ? new JSONObject() : c;
+	}
+
 	// The areas as FieldSubjects.areas has them, each with its days as "Accepted Days" when a schedule is in force. For
 	// showing only: never written back to areas.json.
 	public static JSONArray areas(FieldPacketSettings s) throws IOException {
