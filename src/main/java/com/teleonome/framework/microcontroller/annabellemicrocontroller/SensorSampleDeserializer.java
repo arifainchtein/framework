@@ -58,7 +58,30 @@ public class SensorSampleDeserializer extends AnnabelleDeserializer {
 			case "salt": return new String[] { "Salt", null };
 			case "dosat": return new String[] { "DO Saturation", "%" };
 			case "domgl": return new String[] { "Dissolved Oxygen", "mg/L" };
-			case "rain": return new String[] { "Rain", null };
+			case "rain": return new String[] { "Rain", "mm" };
+			// Gloria's rain totals and the ultrasonic (2027-01-01)
+			case "today": return new String[] { "Rain Today", "mm" };
+			case "rate": return new String[] { "Rain Rate", "mm/h" };
+			case "rain10": return new String[] { "Rain Last 10 Minutes", "mm" };
+			case "rain60": return new String[] { "Rain Last Hour", "mm" };
+			case "wet": return new String[] { "Raining", null };
+			case "dist": return new String[] { "Distance", "mm" };
+			default: break;
+		}
+		// A sensor converter's terminals, "s1flow" .. "s4temp", and the ultrasonic's water level "cm" / "pct"
+		// (SensorSampleValues.h in DigitalStablesEsp32Lib - keep in step)
+		String prefix = "", what = id;
+		if (id.matches("s[1-4][a-z]+")) {
+			prefix = "S" + id.charAt(1) + " ";
+			what = id.substring(2);
+		}
+		switch (what) {
+			case "flow": return new String[] { prefix + "Flow Rate", "L/min" };
+			case "litres": return new String[] { prefix + "Flow Total", "L" };
+			case "kpa": return new String[] { prefix + "Pressure", "kPa" };
+			case "cm": return new String[] { prefix + "Water Level", "cm" };
+			case "pct": return new String[] { prefix + "Percent Full", "%" };
+			case "temp": return new String[] { prefix + "Temperature", "C" };
 			default: return new String[] { id, null };
 		}
 	}

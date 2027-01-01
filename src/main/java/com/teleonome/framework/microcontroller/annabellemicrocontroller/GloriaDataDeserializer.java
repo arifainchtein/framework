@@ -19,6 +19,7 @@ import com.teleonome.framework.utils.Utils;
 //   wifiStatus#opMode#relay#pumpOn#auto#pumpFault#emergencyOpen#pumpReason#flowLpm#flowTotalL#sensors#
 //   sensorsMissing#latitude#longitude#altitude#     (35 tokens: split("#") drops the empty one after the last #)
 //   then, from Annabelle 28 (2026-12-10): batteryHot#batteryAlarmC#chargeStage#   (optional: older lines still parse)
+//   and from Annabelle 32 (2027-01-01): notFitted# - bit 0 no pump, bit 1 no flow meter wired to Gloria itself
 //
 // The same name and serial number as before, so the device's chain is taken over, now as a Gloria. Its RS485
 // sensor readings (soil probes, rain) come separately, as SensorSampleDeserializer lines.
@@ -138,13 +139,23 @@ public class GloriaDataDeserializer extends AnnabelleDeserializer {
 		}
 		p.put(DenomeUtils.buildDeneWordJSONObject("Local Time", Utils.epochToLocalTimeString(secondsTime), null, TeleonomeConstants.DATATYPE_STRING, true));
 
+		// A Gloria that only reads RS485 sensors (2027-01-01, token 38): no pump / flow words, so the pages leave them out.
+		// Only when it is a number: an older Annabelle's line can have "sentby:" / "routes:" there instead.
+		int notFitted = tokens.length > 38 && tokens[38].trim().matches("[0-3]") ? n(tokens, 38) : 0;
+		boolean pumpFitted = (notFitted & 1) == 0, flowFitted = (notFitted & 2) == 0;
+		p.put(DenomeUtils.buildDeneWordJSONObject("Pump Fitted", "" + pumpFitted, null, TeleonomeConstants.DATATYPE_BOOLEAN, true));
+		p.put(DenomeUtils.buildDeneWordJSONObject("Flow Meter Fitted", "" + flowFitted, null, TeleonomeConstants.DATATYPE_BOOLEAN, true));
+		if (pumpFitted) {
 		p.put(DenomeUtils.buildDeneWordJSONObject("Pump On", "" + (pumpOn == 1), null, TeleonomeConstants.DATATYPE_BOOLEAN, true));
 		p.put(DenomeUtils.buildDeneWordJSONObject("Pump Mode", autoMode == 1 ? "AUTO" : "MANUAL", null, TeleonomeConstants.DATATYPE_STRING, true));
 		p.put(DenomeUtils.buildDeneWordJSONObject("Pump Fault", "" + (pumpFault == 1), null, TeleonomeConstants.DATATYPE_BOOLEAN, true));
 		p.put(DenomeUtils.buildDeneWordJSONObject("Emergency Switch Open", "" + (emergencyOpen == 1), null, TeleonomeConstants.DATATYPE_BOOLEAN, true));
 		p.put(DenomeUtils.buildDeneWordJSONObject("Pump Reason", pumpReason >= 0 && pumpReason < PUMP_REASONS.length ? PUMP_REASONS[pumpReason] : "" + pumpReason, null, TeleonomeConstants.DATATYPE_STRING, true));
+		}
+		if (flowFitted) {
 		p.put(DenomeUtils.buildDeneWordJSONObject("Flow Rate", "" + flowLpm, "L/min", TeleonomeConstants.DATATYPE_DOUBLE, true));
 		p.put(DenomeUtils.buildDeneWordJSONObject("Flow Total", "" + flowTotal, "L", TeleonomeConstants.DATATYPE_DOUBLE, true));
+		}
 		p.put(DenomeUtils.buildDeneWordJSONObject("RS485 Sensors", "" + sensors, null, TeleonomeConstants.DATATYPE_INTEGER, true));
 		p.put(DenomeUtils.buildDeneWordJSONObject("RS485 Sensors Missing", "" + sensorsMissing, null, TeleonomeConstants.DATATYPE_INTEGER, true));
 
@@ -185,7 +196,7 @@ public class GloriaDataDeserializer extends AnnabelleDeserializer {
 		Identity battery = new Identity(teleonomeName, TeleonomeConstants.NUCLEI_TELEPATHONS, deviceName, "Purpose", "Battery Voltage");
 		aMnemosyneManager.unwrapDouble(teleonomeName, timeMillis, battery.toString(), TeleonomeConstants.DATATYPE_DOUBLE, batteryVoltage, TeleonomeConstants.REMEMBERED_DENEWORD_SOURCE_TELEPATHON, "V");
 		Identity flow = new Identity(teleonomeName, TeleonomeConstants.NUCLEI_TELEPATHONS, deviceName, "Purpose", "Flow Rate");
-		aMnemosyneManager.unwrapDouble(teleonomeName, timeMillis, flow.toString(), TeleonomeConstants.DATATYPE_DOUBLE, flowLpm, TeleonomeConstants.REMEMBERED_DENEWORD_SOURCE_TELEPATHON, "L/min");
+		if (flowFitted) aMnemosyneManager.unwrapDouble(teleonomeName, timeMillis, flow.toString(), TeleonomeConstants.DATATYPE_DOUBLE, flowLpm, TeleonomeConstants.REMEMBERED_DENEWORD_SOURCE_TELEPATHON, "L/min");
 		// 2026-12-10: the Power tab's 1h/24h/7d charts (Battery Current, Solar Voltage, Solar Current) had nothing to show:
 		// only Battery Voltage and Flow Rate were remembered
 		rememberPurpose(teleonomeName, deviceName, timeMillis, "Battery Current", batteryCurrentMa, "mA");

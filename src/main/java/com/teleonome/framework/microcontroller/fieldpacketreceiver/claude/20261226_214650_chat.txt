@@ -1,0 +1,279 @@
+
+--- USER ---
+the claude key for annabell is expriging,  i need to renew it i am in the claude page where the keys are creted, what do i ned to do
+
+--- CLAUDE ---
+
+
+--- CLAUDE ---
+I'll check where Annabelle's key is stored, so I can tell you exactly where the new one goes.
+
+--- CLAUDE ---
+
+
+--- CLAUDE ---
+
+
+--- CLAUDE ---
+
+
+--- CLAUDE ---
+
+
+--- CLAUDE ---
+
+
+--- CLAUDE ---
+
+
+--- CLAUDE ---
+
+
+--- CLAUDE ---
+
+
+--- CLAUDE ---
+You don't need to change any code or do a build. Create a new key, then paste it into Annabelle's Analysis page.
+
+**1. In the Claude Console (the page you're on)**
+1. Click **Create Key**.
+2. Name it something like `annabelle-2026-12`. Use the same workspace as the old key, and choose a later expiry, or none if it offers that.
+3. Copy the key (`sk-ant-...`) straight away, because it's only shown once.
+4. **Don't delete the old key yet.**
+
+**2. On Annabelle**
+1. Open **Field Records → Analysis** (`/fieldrecords/analysis` on Annabelle's web address).
+2. In the **Change** card, enter your code and paste the key where it says "Paste a new key, or leave empty to keep it".
+3. Check that the model and effort are still what you want and that **on** is ticked, then click **Save**.
+
+Annabelle saves the key to `/home/pi/Teleonome/secrets/anthropic.key`. The code reads that file each time it calls Claude, so you shouldn't need a restart.
+
+**3. Check that it works**
+1. Reload the Analysis page. Next to "API key" it should say "saved, ends in …" with the **last 4 characters of the new key**. If it still shows the old ones, wait a bit and reload, as the change goes through a queue.
+2. Ask something in a field record chat, or wait for the next visit to be analysed. Then look at the **Request log** on that page for a successful request.
+3. Once that works, delete the old key in the Console.
+
+**Your local copy:** the file `/home/ari/Data/DigitalStables/anthropic annabelle key` holds a key in plain text, probably the old one, and other accounts on this computer can read it. Update or delete it. If you keep it, run `chmod 600` on it.
+
+Don't paste the new key into this chat; it only needs to go on the Analysis page.
+
+--- USER ---
+<task-notification>
+<task-id>bobojqw1y</task-id>
+<summary>Monitor event: "FactoryChat messages for framework-f071"</summary>
+<event>[Monitor expired after 30m with no events delivered. Re-arm it if you still need the watch — and widen the filter if silence was unexpected.]</event>
+</task-notification>
+
+--- CLAUDE ---
+
+
+--- CLAUDE ---
+Nothing new on my side. When you've saved the new key, tell me what the Analysis page shows if anything looks wrong.
+
+--- USER ---
+<task-notification>
+<task-id>bvt5a2rw0</task-id>
+<summary>Monitor event: "FactoryChat messages for framework-f071"</summary>
+<event>[Monitor expired after 30m with no events delivered. Re-arm it if you still need the watch — and widen the filter if silence was unexpected.]</event>
+</task-notification>
+
+--- CLAUDE ---
+
+
+--- CLAUDE ---
+Still ready when you are: once the new key is saved on the Analysis page, check that its last 4 characters show there before you delete the old one.
+
+--- USER ---
+<task-notification>
+<task-id>b6uxx4x3p</task-id>
+<summary>Monitor event: "FactoryChat messages for framework-f071"</summary>
+<event>[Monitor expired after 30m with no events delivered. Re-arm it if you still need the watch — and widen the filter if silence was unexpected.]</event>
+</task-notification>
+
+--- CLAUDE ---
+
+
+--- CLAUDE ---
+No changes since my last message; the steps above for swapping Annabelle's key still stand.
+
+--- USER ---
+<task-notification>
+<task-id>bmd5q0leb</task-id>
+<summary>Monitor event: "FactoryChat messages for framework-f071"</summary>
+<event>[Monitor expired after 30m with no events delivered. Re-arm it if you still need the watch — and widen the filter if silence was unexpected.]</event>
+</task-notification>
+
+--- CLAUDE ---
+
+
+--- CLAUDE ---
+Nothing new to report. Annabelle's key swap is waiting on you.
+
+--- USER ---
+<task-notification>
+<task-id>b0xmdqdj9</task-id>
+<summary>Monitor event: "FactoryChat messages for framework-f071"</summary>
+<event>[Monitor expired after 30m with no events delivered. Re-arm it if you still need the watch — and widen the filter if silence was unexpected.]</event>
+</task-notification>
+
+--- CLAUDE ---
+
+
+--- CLAUDE ---
+No updates; the key steps above are still what's left to do.
+
+--- USER ---
+<task-notification>
+<task-id>bxpz6mevc</task-id>
+<summary>Monitor event: "FactoryChat messages for framework-f071"</summary>
+<event>[Monitor expired after 30m with no events delivered. Re-arm it if you still need the watch — and widen the filter if silence was unexpected.]</event>
+</task-notification>
+
+--- CLAUDE ---
+
+
+--- CLAUDE ---
+Nothing new since my last message.
+
+--- USER ---
+<task-notification>
+<task-id>bgvy0lsh7</task-id>
+<summary>Monitor event: "FactoryChat messages for framework-f071"</summary>
+<event>[Monitor expired after 30m with no events delivered. Re-arm it if you still need the watch — and widen the filter if silence was unexpected.]</event>
+</task-notification>
+
+--- CLAUDE ---
+
+
+--- CLAUDE ---
+Still nothing new.
+
+--- USER ---
+<task-notification>
+<task-id>bqckugl2c</task-id>
+<summary>Monitor event: "FactoryChat messages for framework-f071"</summary>
+<event>[Monitor expired after 30m with no events delivered. Re-arm it if you still need the watch — and widen the filter if silence was unexpected.]</event>
+</task-notification>
+
+--- CLAUDE ---
+
+
+--- CLAUDE ---
+No change.
+
+--- USER ---
+<task-notification>
+<task-id>b73chmsa0</task-id>
+<summary>Monitor event: "FactoryChat messages for framework-f071"</summary>
+<event>[Monitor expired after 30m with no events delivered. Re-arm it if you still need the watch — and widen the filter if silence was unexpected.]</event>
+</task-notification>
+
+--- CLAUDE ---
+
+
+--- CLAUDE ---
+No change.
+
+--- USER ---
+<task-notification>
+<task-id>b9nxmj4vb</task-id>
+<summary>Monitor event: "FactoryChat messages for framework-f071"</summary>
+<event>[Monitor expired after 30m with no events delivered. Re-arm it if you still need the watch — and widen the filter if silence was unexpected.]</event>
+</task-notification>
+
+--- CLAUDE ---
+
+
+--- CLAUDE ---
+No change.
+
+--- USER ---
+<task-notification>
+<task-id>bbf9mhe5v</task-id>
+<summary>Monitor event: "FactoryChat messages for framework-f071"</summary>
+<event>[Monitor expired after 30m with no events delivered. Re-arm it if you still need the watch — and widen the filter if silence was unexpected.]</event>
+</task-notification>
+
+--- CLAUDE ---
+
+
+--- CLAUDE ---
+No change.
+
+--- USER ---
+<task-notification>
+<task-id>bplyl1gn2</task-id>
+<summary>Monitor event: "FactoryChat messages for framework-f071"</summary>
+<event>[Monitor expired after 30m with no events delivered. Re-arm it if you still need the watch — and widen the filter if silence was unexpected.]</event>
+</task-notification>
+
+--- CLAUDE ---
+
+
+--- CLAUDE ---
+No change.
+
+--- USER ---
+<task-notification>
+<task-id>bc365omga</task-id>
+<summary>Monitor event: "FactoryChat messages for framework-f071"</summary>
+<event>[Monitor expired after 30m with no events delivered. Re-arm it if you still need the watch — and widen the filter if silence was unexpected.]</event>
+</task-notification>
+
+--- CLAUDE ---
+
+
+--- CLAUDE ---
+No change.
+
+--- USER ---
+<task-notification>
+<task-id>b19f07k0e</task-id>
+<summary>Monitor event: "FactoryChat messages for framework-f071"</summary>
+<event>[Monitor expired after 30m with no events delivered. Re-arm it if you still need the watch — and widen the filter if silence was unexpected.]</event>
+</task-notification>
+
+--- CLAUDE ---
+
+
+--- CLAUDE ---
+No change.
+
+--- USER ---
+<task-notification>
+<task-id>bsvc5gdwm</task-id>
+<summary>Monitor event: "FactoryChat messages for framework-f071"</summary>
+<event>[Monitor expired after 30m with no events delivered. Re-arm it if you still need the watch — and widen the filter if silence was unexpected.]</event>
+</task-notification>
+
+--- CLAUDE ---
+
+
+--- CLAUDE ---
+No change.
+
+--- USER ---
+<task-notification>
+<task-id>b62bot6zy</task-id>
+<summary>Monitor event: "FactoryChat messages for framework-f071"</summary>
+<event>[Monitor expired after 30m with no events delivered. Re-arm it if you still need the watch — and widen the filter if silence was unexpected.]</event>
+</task-notification>
+
+--- CLAUDE ---
+
+
+--- CLAUDE ---
+No change.
+
+--- USER ---
+<task-notification>
+<task-id>b5us7qqji</task-id>
+<summary>Monitor event: "FactoryChat messages for framework-f071"</summary>
+<event>[Monitor expired after 30m with no events delivered. Re-arm it if you still need the watch — and widen the filter if silence was unexpected.]</event>
+</task-notification>
+
+--- CLAUDE ---
+
+
+--- CLAUDE ---
+No change.
